@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jevlin"
+version = "0.1.0"
+description = "Python client for the Jevlin API: search, page reads and dated search with a cutoff guard. Standard library only."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{name = "Jevlin"}]
+keywords = ["search", "web search", "dated search", "as-of", "retrieval", "reinforcement learning"]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://jevlin.ai"
+Documentation = "https://docs.jevlin.ai"
+"API reference" = "https://docs.jevlin.ai/api"
+Source = "https://github.com/jevlinai/jevlin-sdk-python"
+Issues = "https://github.com/jevlinai/jevlin-sdk-python/issues"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+jevlin = ["py.typed"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = "src"
+warn_unused_ignores = true

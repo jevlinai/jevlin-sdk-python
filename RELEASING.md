@@ -1,0 +1,17 @@
+# Releasing jevlin
+
+This repository is public, and GitHub deployment environments are available to it. Nothing here publishes without a push of a `v*` tag (PyPI) or a manual run of `release.yml` (TestPyPI). Merging a pull request or pushing a branch publishes nothing. The publish jobs use PyPI Trusted Publishing: there is no token and no secret.
+
+## The maintainer's steps, in order
+
+1. **Create the GitHub environments** `pypi` and `testpypi` in the repository settings, and set their required approvers. These settings are made by the maintainer after the repository is created; no workflow changes them.
+2. **Add the pending publishers** on PyPI and on TestPyPI. Each takes: project `jevlin`, owner `jevlinai`, repository `jevlin-sdk-python`, workflow `release.yml`, and environment `pypi` (PyPI) or `testpypi` (TestPyPI).
+3. **Run `release.yml` by hand** (`workflow_dispatch`, which publishes to TestPyPI only). Then install from TestPyPI in a fresh virtual environment and run the quickstart with a test key.
+4. **Look at the rendered README** on TestPyPI and at the file lists that the `package` job and the `build` job print.
+5. **Set the date** of `## [0.1.0]` in `CHANGELOG.md` in the release commit, then tag `v0.1.0` on `main` and push the tag. The `build` job fails unless the tag is `v` plus `jevlin.__version__`.
+6. **Check** https://pypi.org/p/jevlin.
+
+## What the checks do
+
+- `scripts/check_dist.py dist` runs in the `package` job on every pull request and in the `build` job of `release.yml`. It prints every file in the wheel and the sdist, requires the package version and every version inside the artifacts to be equal, and fails on any file outside the allowed lists or any text that looks like a key, an internal name or path, a test sentinel, or a URL on a host that is not allowed.
+- `scripts/check_hygiene.py` runs in the `hygiene` job on every pull request and push to `main`. It reads every committed file and refuses internal names (matched by hash), local paths, email addresses and key shapes. Both scripts share `scripts/_rules.py`. To add a name to refuse, run `python scripts/check_hygiene.py --hash NAME` on your own machine, and commit only the hash it prints.
