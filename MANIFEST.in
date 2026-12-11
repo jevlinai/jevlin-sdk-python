@@ -1,5 +1,6 @@
 include LICENSE CHANGELOG.md
 prune tests
+prune examples
 prune .github
 prune scripts
 exclude requirements-*.txt RELEASING.md
