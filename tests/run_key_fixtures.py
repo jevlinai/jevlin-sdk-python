@@ -1,6 +1,6 @@
-"""Run-key fixtures. No reachable deployment serves run keys yet, so nothing here was recorded: every body is
-hand-written from the service's documented behaviour. Placeholders only; the keys are made-up sentinels, each
-written in two parts so no line holds a key shape."""
+"""Run-key fixtures. Run keys are beta-only today, so these tests run offline: nothing here was recorded, and
+every body is hand-written from the service's documented behaviour. Placeholders only; the keys are made-up
+sentinels, each written in two parts so no line holds a key shape."""
 import json
 import re
 from collections.abc import Mapping
@@ -110,7 +110,7 @@ def error(
     return respond(status, body, headers)
 
 
-# the run-key routes' shared codes, their own, and the gateway's:
+# the run-key routes' shared codes, their own, and the service's:
 # (status, code, the client's class name for it)
 MINT_ERROR_ROWS: tuple[tuple[int, str, str], ...] = (
     (403, "scope", "AuthError"),  # a key without keys:mint
@@ -123,7 +123,7 @@ MINT_ERROR_ROWS: tuple[tuple[int, str, str], ...] = (
     (403, "pinned_key_dated_only", "AuthError"),  # a run key on the run-key routes
     (401, "bad_key", "AuthError"),  # a revoked or expired key
 )
-# reload_failed ("a minted key the gateway could not load is revoked and its secret not shown") and paused (the
+# reload_failed ("a minted key the service could not load is revoked and its secret not shown") and paused (the
 # pause refuses a mint): nothing was minted
 NOT_MINTED_ROWS: tuple[tuple[int, str], ...] = ((502, "reload_failed"), (503, "paused"))
 # any other 5xx: a key may have been minted
