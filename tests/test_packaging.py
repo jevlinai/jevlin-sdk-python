@@ -78,6 +78,9 @@ class PackagingTests(unittest.TestCase):
                 "Programming Language :: Python :: 3 :: Only",
                 "Programming Language :: Python :: 3.11",
                 "Programming Language :: Python :: 3.12",
+                "Programming Language :: Python :: 3.13",
+                "Programming Language :: Python :: 3.14",
+                "Programming Language :: Python :: 3.15",
                 "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
                 "Typing :: Typed",
             ],
@@ -176,7 +179,7 @@ class PackagingTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  hygiene:\n    name: hygiene\n")
         self.assertIn("twine check --strict dist/*", text)
         self.assertIn("permissions:\n  contents: read", text)
-        self.assertIn('python: ["3.11", "3.12"]', text)
+        self.assertIn('python: ["3.11", "3.12", "3.13", "3.14", "3.15"]', text)
         self.assertIn("mypy --strict src tests", text)
         self.assertEqual((ROOT / "requirements-dev.txt").read_text(encoding="utf-8"), "mypy==1.15.0\n")
 
