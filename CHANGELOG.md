@@ -2,7 +2,7 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-11
 
 ### Run keys and `jevlin.rl`
 
