@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
@@ -65,6 +65,8 @@ jobs:
           .venv/bin/pip install -r requirements-dev.txt
       - name: mypy --strict
         run: .venv/bin/mypy --strict src tests
+      - name: mypy --strict for Windows
+        run: .venv/bin/mypy --strict --platform win32 src tests
       - name: pip install .
         run: .venv/bin/pip install .
       - name: installed package check (outside the checkout)
@@ -128,4 +130,4 @@ jobs:
         run: |
           python -m pip install --only-binary ':all:' --require-hashes -r requirements-lint.txt
       - name: zizmor
-        run: zizmor --offline .github/workflows
+        run: zizmor --offline .github

@@ -621,8 +621,10 @@ class DeadlineUnitTests(unittest.TestCase):
     def assert_cut(self, sock: socket.socket, peer: socket.socket) -> None:
         """`sock` was shut down: a read on it ends. On POSIX it returns b"" at once; on Windows a receive shutdown
         resets the connection when the next byte arrives, so the peer sends one."""
-        if sys.platform == "win32":
-            peer.send(b"x")
+        if sys.platform != "win32":
+            self.assertEqual(sock.recv(1), b"")
+            return
+        peer.send(b"x")
         try:
             got = sock.recv(1)
         except TimeoutError:

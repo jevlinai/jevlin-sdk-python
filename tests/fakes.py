@@ -323,15 +323,15 @@ def json_response(obj: Mapping[str, object], status: int = 200, headers: Mapping
 
 
 # ---------------------------------------------------------------------------------------------- a local wire
-# The real opener over a socketpair: no socket ever connects (the suite's tripwire stays on), and the server is a
-# thread in this process.
+# The real opener over a local socket pair (`local_socketpair`): nothing leaves the machine, the tripwire stays on for
+# every other caller, and the server is a thread in this process.
 
 Serve = Callable[[socket.socket, threading.Event], None]
 
 
 class PairEnd(socket.socket):
-    """The client end of a socketpair. http.client sets TCP_NODELAY on each new connection, which an AF_UNIX
-    socket refuses; this end takes it as a no-op."""
+    """The client end of a local socket pair. http.client sets TCP_NODELAY on each new connection, which an AF_UNIX
+    socket (the pair on POSIX) refuses; this end takes it as a no-op."""
 
     def setsockopt(self, *args: Any, **kwargs: Any) -> None:
         return None
