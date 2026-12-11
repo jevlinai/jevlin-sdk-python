@@ -19,6 +19,28 @@ import _rules  # noqa: E402  (the shared refusal rules, next to this file)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _EGG_INFO_FILES = ("PKG-INFO", "SOURCES.txt", "dependency_links.txt", "top_level.txt")
+# every module that ships, under jevlin/ (tests keep this list equal to the modules in src/jevlin)
+MODULES = (
+    "__init__",
+    "_version",
+    "aio",
+    "client",
+    "errors",
+    "evidence",
+    "guard",
+    "keys",
+    "retry",
+    "run_keys",
+    "timeutil",
+    "tools",
+    "transport",
+    "types",
+    "rl/__init__",
+    "rl/budget",
+    "rl/limiter",
+    "rl/tags",
+)
+_MODULE = "(?:" + "|".join(re.escape(m) for m in MODULES) + r")\.py"
 
 
 class CheckError(Exception):
@@ -59,7 +81,7 @@ def version_from_headers(text: str, what: str) -> str:
 def _wheel_allowed(version: str) -> re.Pattern[str]:
     info = re.escape(f"jevlin-{version}.dist-info")
     return re.compile(
-        rf"jevlin/[A-Za-z0-9_]+\.py|jevlin/py\.typed|{info}/(?:METADATA|WHEEL|RECORD|top_level\.txt|licenses/LICENSE)"
+        rf"jevlin/{_MODULE}|jevlin/py\.typed|{info}/(?:METADATA|WHEEL|RECORD|top_level\.txt|licenses/LICENSE)"
     )
 
 
@@ -68,13 +90,13 @@ def _sdist_allowed(version: str) -> re.Pattern[str]:
     egg = "|".join(re.escape(n) for n in _EGG_INFO_FILES)
     return re.compile(
         rf"{top}/(?:PKG-INFO|pyproject\.toml|setup\.cfg|README\.md|LICENSE|CHANGELOG\.md|MANIFEST\.in"
-        rf"|src/jevlin/[A-Za-z0-9_]+\.py|src/jevlin/py\.typed|src/jevlin\.egg-info/(?:{egg}))"
+        rf"|src/jevlin/{_MODULE}|src/jevlin/py\.typed|src/jevlin\.egg-info/(?:{egg}))"
     )
 
 
 def _sdist_dirs(version: str) -> frozenset[str]:
     top = f"jevlin-{version}"
-    return frozenset({top, f"{top}/src", f"{top}/src/jevlin", f"{top}/src/jevlin.egg-info"})
+    return frozenset({top, f"{top}/src", f"{top}/src/jevlin", f"{top}/src/jevlin/rl", f"{top}/src/jevlin.egg-info"})
 
 
 def refused_class(text: str) -> str | None:

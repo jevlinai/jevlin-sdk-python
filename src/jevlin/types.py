@@ -47,6 +47,44 @@ def _int_or_none(v: object) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+class Attribution(dict[str, str]):
+    """A read-only mapping of the licence and links to keep. It is a plain mapping (a JSON object, and what
+    `dataclasses.asdict` gives), and it is hashable (the same entries in any order hash and compare equal) and can
+    be pickled and copied. Every way to change it raises TypeError."""
+
+    __slots__ = ()
+
+    def _frozen(self, *args: object, **kwargs: object) -> None:
+        raise TypeError("an attribution is read-only")
+
+    __setitem__ = __delitem__ = __ior__ = _frozen  # type: ignore[assignment]
+    clear = pop = popitem = setdefault = update = _frozen  # type: ignore[assignment]
+
+    def __hash__(self) -> int:  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+    def __reduce__(self) -> tuple[object, ...]:
+        return (Attribution, (dict(self),))
+
+
+def _attribution(v: object) -> Attribution | None:
+    """The string entries of an attribution object, read-only; None when it is not an object."""
+    if not isinstance(v, dict):
+        return None
+    return Attribution({k: x for k, x in v.items() if isinstance(k, str) and isinstance(x, str)})
+
+
+def _tried(v: object) -> tuple[tuple[str, str], ...] | None:
+    """`(provider, outcome)` for each entry that names both; None when it is not a list."""
+    if not isinstance(v, list):
+        return None
+    return tuple(
+        (e["provider"], e["outcome"])
+        for e in v
+        if isinstance(e, dict) and isinstance(e.get("provider"), str) and isinstance(e.get("outcome"), str)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Citation:
     url: str
@@ -54,6 +92,7 @@ class Citation:
     snippet: str
     published: datetime | None
     date_evidence: DateEvidence | None
+    saved_at: datetime | None = None
 
     @classmethod
     def from_wire(cls, wire: object, *, request_id: str | None = None) -> "Citation":
@@ -65,6 +104,7 @@ class Citation:
             snippet=_str(wire.get("snippet")),
             published=parse_published(wire.get("published")),
             date_evidence=parse_date_evidence(wire.get("date_evidence"), request_id=request_id),
+            saved_at=parse_instant(wire.get("saved_at")),
         )
 
 
@@ -184,6 +224,7 @@ class SearchResult:
     filters_applied: AsOfCounts | None
     usage: Usage | None
     raw: Mapping[str, object]
+    use: str | None = None  # what the service says the answer was served for (the request's `use`, or its default)
 
     @classmethod
     def from_wire(cls, wire: Mapping[str, object], *, request_id: str | None = None) -> "SearchResult":
@@ -197,12 +238,20 @@ class SearchResult:
             filters_applied=counts,
             usage=Usage.from_wire(wire.get("usage")),
             raw=MappingProxyType(dict(wire)),
+            use=_str_or_none(wire.get("use")),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class FetchedPage:
-    """`status` stays a plain string: the service may add new values."""
+    """`status` stays a plain string: the service may add new values.
+
+    `provider`, `reason`, `saved_basis`, `saved_precision` and the outcomes in `tried` are open sets: a value this
+    package has not seen is passed through as sent. `saved_at` is when the copy was saved, `published` when the page
+    says it was published, and `attribution` the licence and links a reuse of the text should keep. `tried` is
+    on a failed page: each `(provider, outcome)` the service attempted. A value that is absent or cannot be read is
+    None.
+    """
 
     url: str | None
     source_id: str | None
@@ -214,6 +263,14 @@ class FetchedPage:
     next_offset: int | None
     content_length: int | None
     reason: str | None
+    saved_at: datetime | None = None
+    saved_basis: str | None = None
+    saved_precision: str | None = None
+    copy_ref: str | None = None
+    published: datetime | None = None
+    date_evidence: DateEvidence | None = None
+    attribution: Mapping[str, str] | None = None
+    tried: tuple[tuple[str, str], ...] | None = None
 
     @classmethod
     def from_wire(cls, wire: object, *, request_id: str | None = None) -> "FetchedPage":
@@ -230,6 +287,14 @@ class FetchedPage:
             next_offset=_int_or_none(wire.get("next_offset")),
             content_length=_int_or_none(wire.get("content_length")),
             reason=_str_or_none(wire.get("reason")),
+            saved_at=parse_instant(wire.get("saved_at")),
+            saved_basis=_str_or_none(wire.get("saved_basis")),
+            saved_precision=_str_or_none(wire.get("saved_precision")),
+            copy_ref=_str_or_none(wire.get("copy_ref")),
+            published=parse_published(wire.get("published")),
+            date_evidence=parse_date_evidence(wire.get("date_evidence"), request_id=request_id),
+            attribution=_attribution(wire.get("attribution")),
+            tried=_tried(wire.get("tried")),
         )
 
 
@@ -240,6 +305,7 @@ class FetchResult:
     pages: tuple[FetchedPage, ...]
     usage: Usage | None
     raw: Mapping[str, object]
+    use: str | None = None  # what the service says the answer was served for (the request's `use`, or its default)
 
     @classmethod
     def from_wire(cls, wire: Mapping[str, object], *, request_id: str | None = None) -> "FetchResult":
@@ -251,6 +317,7 @@ class FetchResult:
             pages=tuple(FetchedPage.from_wire(p, request_id=request_id) for p in _list(wire, "pages", request_id)),
             usage=Usage.from_wire(wire.get("usage")),
             raw=MappingProxyType(dict(wire)),
+            use=_str_or_none(wire.get("use")),
         )
 
 

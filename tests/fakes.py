@@ -94,7 +94,10 @@ def search_body(
     cost: int | None = 5000,
     cache_hit: bool = False,
     request_id: str = "req-0001",
+    source: str | None = None,
 ) -> dict[str, object]:
+    """`source` is `filters_applied.as_of.source`: "key" on a pinned run key's search sent without as_of,
+    absent otherwise."""
     body: dict[str, object] = {
         "request_id": request_id,
         "query": "example query",
@@ -105,15 +108,16 @@ def search_body(
     }
     if as_of is not None:
         body["as_of"] = as_of
-        body["filters_applied"] = {
-            "as_of": {
-                "cutoff": as_of,
-                "dropped": 0,
-                "published_before": 1,
-                "same_day": 0,
-                "undated": 0,
-            }
+        counts: dict[str, object] = {
+            "cutoff": as_of,
+            "dropped": 0,
+            "published_before": 1,
+            "same_day": 0,
+            "undated": 0,
         }
+        if source is not None:
+            counts["source"] = source
+        body["filters_applied"] = {"as_of": counts}
     if merged is not None:
         body["merged"] = merged
     return body
