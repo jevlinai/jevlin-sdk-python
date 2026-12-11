@@ -46,7 +46,7 @@ def local_socketpair() -> tuple[socket.socket, socket.socket]:
     over 127.0.0.1 here, calling the real connect for this one socket only: the tripwire stays on for every other
     caller and every other thread, and nothing is looked up."""
     if sys.platform != "win32":
-        return socket.socketpair()
+        return _REAL_SOCKETPAIR()
     real_connect = _REAL[0]  # socket.socket.connect as it was before the tripwire
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
@@ -69,16 +69,12 @@ _REAL_SOCKETPAIR = socket.socketpair
 
 
 def _socketpair(*args: Any, **kwargs: Any) -> Any:
-    """`socket.socketpair` with the tripwire lifted for this one call. Windows builds the pair over loopback (the
-    stdlib fallback connects two sockets), and asyncio's event loop makes one with it; no other connection is let
-    through, and the tripwire is put back as it was."""
-    was_active = tripwire_active()
-    lift_tripwire()
-    try:
-        return _REAL_SOCKETPAIR(*args, **kwargs)
-    finally:
-        if was_active:
-            install_tripwire()
+    """`socket.socketpair` under the tripwire. POSIX has a native one and needs no connection. Windows has none
+    (the stdlib fallback connects two sockets over loopback), so the pair comes from `local_socketpair`, which
+    makes the one loopback connection itself while the tripwire stays on for every other caller and thread."""
+    if sys.platform == "win32":
+        return local_socketpair()
+    return _REAL_SOCKETPAIR(*args, **kwargs)
 
 
 socket.socketpair = _socketpair

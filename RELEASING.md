@@ -9,7 +9,7 @@ This repository is public, and GitHub deployment environments are available to i
 3. **Add the pending publishers** on PyPI and on TestPyPI. Each takes: project `jevlin`, owner `jevlinai`, repository `jevlin-sdk-python`, workflow `release.yml`, and environment `pypi` (PyPI) or `testpypi` (TestPyPI).
 4. **Run `release.yml` by hand** (`workflow_dispatch`, which publishes to TestPyPI only). Then install from TestPyPI in a fresh virtual environment and run the quickstart with a test key.
 5. **Look at the rendered README** on TestPyPI and at the file lists that the `package` job and the `build` job print.
-6. **Set the date** of `## [0.1.0]` in `CHANGELOG.md` in the release commit, then tag `v0.1.0` on `main` and push the tag. The `build` job fails unless the tag is `v` plus `jevlin.__version__`.
+6. **Set the date** of `## [X.Y.Z]` in `CHANGELOG.md` in the release commit, then tag `vX.Y.Z` (the version being released) on `main` and push the tag. The `build` job fails unless the tag is `v` plus `jevlin.__version__`.
 7. **Check** https://pypi.org/p/jevlin.
 
 ## What the checks do

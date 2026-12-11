@@ -1,5 +1,5 @@
-"""Run-key requests, parsing and errors, all through the fake transport (no deployment serves run keys
-yet; every answer is hand-written from the service's documented behaviour, see run_key_fixtures)."""
+"""Run-key requests, parsing and errors, all through the fake transport (run keys are beta-only today,
+so every answer is hand-written from the service's documented behaviour, see run_key_fixtures)."""
 import dataclasses
 import datetime as dt
 import json
