@@ -2,6 +2,7 @@
 import dataclasses
 import datetime as dt
 import os
+import sys
 import time
 import unittest
 from typing import Any
@@ -183,8 +184,9 @@ class CutoffTests(unittest.TestCase):
         )
         self.assertEqual(fmt_z(parse_cutoff("2026-03-01T01:00:00+01:00")), "2026-03-01T00:00:00Z")
 
-    @unittest.skipUnless(hasattr(time, "tzset"), "time.tzset is POSIX only")
     def test_a_naive_datetime_is_refused_under_a_non_utc_tz_not_taken_as_local(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("time.tzset is POSIX only")
         old = os.environ.get("TZ")
         os.environ["TZ"] = "Asia/Tokyo"
         time.tzset()

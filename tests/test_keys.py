@@ -106,8 +106,9 @@ class KeyFileTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             KeySource.from_file(self.dir)
 
-    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFOs are POSIX only")
     def test_a_fifo_is_refused(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("FIFOs are POSIX only")
         fifo = self.dir / "fifo"
         os.mkfifo(fifo, 0o600)
         with self.assertRaises(ConfigError):
