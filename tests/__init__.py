@@ -4,6 +4,7 @@ It is installed when this package is imported and covers every test. The accepta
 own setUp (and only when JEVLIN_ACCEPTANCE=1) and restores it in tearDown.
 """
 import socket
+import sys
 from typing import Any
 
 
@@ -38,6 +39,30 @@ def lift_tripwire() -> None:
 
 def tripwire_active() -> bool:
     return all(getattr(owner, name) is _no_network for owner, name in _NAMES)
+
+
+def local_socketpair() -> tuple[socket.socket, socket.socket]:
+    """A connected pair of sockets in this process. On Windows there is no native socketpair, so the pair is built
+    over 127.0.0.1 here, calling the real connect for this one socket only: the tripwire stays on for every other
+    caller and every other thread, and nothing is looked up."""
+    if sys.platform != "win32":
+        return socket.socketpair()
+    real_connect = _REAL[0]  # socket.socket.connect as it was before the tripwire
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            real_connect(client, listener.getsockname())
+            server, _ = listener.accept()
+        except BaseException:
+            client.close()
+            raise
+    if server.getpeername() != client.getsockname():  # someone else got in first
+        server.close()
+        client.close()
+        raise ConnectionError("unexpected peer on the local socket pair")
+    return server, client
 
 
 install_tripwire()

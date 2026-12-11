@@ -3,6 +3,7 @@ import functools
 import os
 import pathlib
 import tempfile
+import sys
 import traceback
 import unittest
 from collections.abc import Callable
@@ -86,6 +87,7 @@ class KeyFileTests(unittest.TestCase):
                 self.assertIsInstance(exc, ConfigError)
                 self.assertFalse(has_part(every_text(exc)))
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has no group or other mode bits, and the check is skipped there")
     def test_group_or_other_bits_are_refused(self) -> None:
         for mode in (0o640, 0o604, 0o644, 0o777, 0o660, 0o601):
             with self.subTest(mode=oct(mode)):
@@ -100,9 +102,13 @@ class KeyFileTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             KeySource.from_file(link)
 
-    def test_a_directory_and_a_fifo_are_refused(self) -> None:
+    def test_a_directory_is_refused(self) -> None:
         with self.assertRaises(ConfigError):
             KeySource.from_file(self.dir)
+
+    def test_a_fifo_is_refused(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("FIFOs are POSIX only")
         fifo = self.dir / "fifo"
         os.mkfifo(fifo, 0o600)
         with self.assertRaises(ConfigError):
@@ -145,12 +151,22 @@ class KeyFileTests(unittest.TestCase):
         self.assertIsInstance(exc, ConfigError)
         self.assertFalse(has_part(every_text(exc)))
 
+    @unittest.skipIf(sys.platform == "win32", "the refusing half needs POSIX mode bits")
     def test_the_mode_check_is_skipped_on_windows_only(self) -> None:
         p = self.write("k", SENTINEL, 0o644)
         with mock.patch("jevlin.keys._IS_WINDOWS", True):
             self.assertEqual(KeySource.from_file(p).reveal(), SENTINEL)
         with self.assertRaises(ConfigError):
             KeySource.from_file(p)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_on_windows_a_key_file_is_read_whatever_its_mode(self) -> None:
+        self.assertEqual(KeySource.from_file(self.write("k", SENTINEL, 0o644)).reveal(), SENTINEL)
+
+    def test_a_ctrl_z_byte_is_part_of_the_file_on_every_platform(self) -> None:
+        # read in text mode on Windows, the file would end at the Ctrl-Z and the key before it would be accepted
+        with self.assertRaises(ConfigError):
+            KeySource.from_file(self.write_bytes("k", SENTINEL.encode() + b"\x1a" + b"rest"))
 
     def test_str_paths_work(self) -> None:
         self.assertEqual(KeySource.from_file(str(self.write("k", SENTINEL))).reveal(), SENTINEL)

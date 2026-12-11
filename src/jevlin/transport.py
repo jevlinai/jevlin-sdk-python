@@ -157,7 +157,8 @@ def _shut(sock: socket.socket) -> None:
 
 class _Deadline:
     """One attempt's deadline. Each connection the attempt opens reports its sockets here; when the timer fires,
-    `fire` shuts every one of them down, which ends the read or write in progress on it.
+    `fire` shuts every one of them down, which ends the read or write in progress on it (on Windows a read ends
+    when the next byte arrives, or at the socket timeout).
 
     It keeps a duplicate descriptor of each socket, taken when the socket appears, because the connection's own
     reference does not last: during a TLS handshake the plain socket's descriptor has already passed to the TLS

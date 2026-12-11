@@ -18,6 +18,7 @@ from typing import Any
 from unittest import mock
 
 from jevlin import Client, HttpResponse, Secret, TransportError, UnexpectedResponse, UrllibTransport, __version__
+from tests import local_socketpair
 from jevlin.transport import MAX_BODY_BYTES, _Deadline, _stdlib_verify_flags
 from tests.fakes import (
     SENTINEL,
@@ -617,26 +618,41 @@ class ShortBodyTests(unittest.TestCase):
 
 
 class DeadlineUnitTests(unittest.TestCase):
+    def assert_cut(self, sock: socket.socket, peer: socket.socket) -> None:
+        """`sock` was shut down: a read on it ends. On POSIX it returns b"" at once; on Windows a receive shutdown
+        resets the connection when the next byte arrives, so the peer sends one."""
+        if sys.platform != "win32":
+            self.assertEqual(sock.recv(1), b"")
+            return
+        peer.send(b"x")
+        try:
+            got = sock.recv(1)
+        except TimeoutError:
+            self.fail("the socket was not cut")
+        except OSError:
+            return
+        self.assertEqual(got, b"")
+
     def test_fire_stop_and_late_sockets(self) -> None:
-        a, b = socket.socketpair()
+        a, b = local_socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         a.settimeout(2.0)  # a socket that is not shut down fails the test, it does not hang it
         d = _Deadline()
         d.watch(a)
         d.fire()
-        self.assertEqual(a.recv(1), b"")  # shut down through the duplicate
-        c, e = socket.socketpair()
+        self.assert_cut(a, b)  # shut down through the duplicate
+        c, e = local_socketpair()
         self.addCleanup(c.close)
         self.addCleanup(e.close)
         c.settimeout(2.0)
         d.watch(c)  # a socket that appears after the deadline is cut at once
-        self.assertEqual(c.recv(1), b"")
+        self.assert_cut(c, e)
         self.assertTrue(d.stop())
         self.assertTrue(d.stop())
 
     def test_a_deadline_stopped_in_time_never_fires(self) -> None:
-        a, b = socket.socketpair()
+        a, b = local_socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         a.settimeout(2.0)
