@@ -42,7 +42,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_the_version_in_pyproject_is_the_packages_version(self) -> None:
         self.assertEqual(self.pyproject["project"]["version"], jevlin.__version__)
-        self.assertEqual(jevlin.__version__, "0.1.0")
+        self.assertEqual(jevlin.__version__, "0.2.0")
 
     def test_no_runtime_dependencies_and_the_python_floor(self) -> None:
         project = self.pyproject["project"]
@@ -260,6 +260,16 @@ class SuiteGateTests(unittest.TestCase):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             with self.assertRaises(NetworkTripwire):
                 s.connect(("127.0.0.1", 9))
+
+    def test_a_socket_pair_works_and_a_connection_still_raises(self) -> None:
+        # the tripwire is lifted for socket.socketpair alone (Windows builds the pair over loopback)
+        left, right = socket.socketpair()
+        with left, right:
+            left.sendall(b"x")
+            self.assertEqual(right.recv(1), b"x")
+        self.assertTrue(tripwire_active())
+        with self.assertRaises(NetworkTripwire):
+            socket.create_connection(("127.0.0.1", 9), timeout=0.1)
 
     def test_a_tripwire_raised_inside_the_transport_reaches_the_test(self) -> None:
         # the transport turns every Exception into a response; the tripwire must get past that catch-all

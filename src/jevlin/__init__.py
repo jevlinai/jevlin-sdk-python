@@ -2,6 +2,7 @@
 import logging as _logging
 
 from ._version import __version__
+from .aio import AsyncClient
 from .client import DEFAULT_BASE_URL, Client, Gate, Limiter, Reply
 from .errors import (
     AuthError,
@@ -11,6 +12,9 @@ from .errors import (
     RateLimited,
     RequestRefused,
     RetryAfterTooLong,
+    RunKeyNotRevoked,
+    RunKeyMismatch,
+    RunKeyWriteError,
     ServerError,
     SnapshotGuardError,
     TransportError,
@@ -20,6 +24,7 @@ from .evidence import DateEvidence
 from .guard import DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, parse_retry_after
+from .run_keys import KeyBudget, MintResult, RunKeyInfo
 from .transport import HttpResponse, Transport, UrllibTransport
 from .types import (
     AsOfCounts,
@@ -37,6 +42,7 @@ _logging.getLogger("jevlin").addHandler(_logging.NullHandler())
 
 __all__ = [
     "AsOfCounts",
+    "AsyncClient",
     "AuthError",
     "CallRecord",
     "Candidate",
@@ -51,15 +57,21 @@ __all__ = [
     "Gate",
     "HttpResponse",
     "JevlinError",
+    "KeyBudget",
     "KeySource",
     "Limiter",
     "MergedPage",
+    "MintResult",
     "RateLimitExhausted",
     "RateLimited",
     "Reply",
     "RequestRefused",
     "RetryAfterTooLong",
     "RetryPolicy",
+    "RunKeyInfo",
+    "RunKeyNotRevoked",
+    "RunKeyMismatch",
+    "RunKeyWriteError",
     "SearchResult",
     "Secret",
     "ServerError",

@@ -65,4 +65,21 @@ def local_socketpair() -> tuple[socket.socket, socket.socket]:
     return server, client
 
 
+_REAL_SOCKETPAIR = socket.socketpair
+
+
+def _socketpair(*args: Any, **kwargs: Any) -> Any:
+    """`socket.socketpair` with the tripwire lifted for this one call. Windows builds the pair over loopback (the
+    stdlib fallback connects two sockets), and asyncio's event loop makes one with it; no other connection is let
+    through, and the tripwire is put back as it was."""
+    was_active = tripwire_active()
+    lift_tripwire()
+    try:
+        return _REAL_SOCKETPAIR(*args, **kwargs)
+    finally:
+        if was_active:
+            install_tripwire()
+
+
+socket.socketpair = _socketpair
 install_tripwire()

@@ -2,7 +2,31 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
-## [0.1.0] - unreleased
+## [0.2.0] - unreleased
+
+### Run keys and `jevlin.rl`
+
+- Run keys: `client.run_keys.mint`, `list` and `revoke`. A minted key is pinned to a cutoff, with a budget, scopes and an expiry; its secret goes to a new 0600 file (`secret_file=`) or to a `Secret` (`return_secret=True`), and a 201 that does not describe the key asked for, or whose secret cannot be delivered, is revoked with one `DELETE`.
+- `Client(pinned_as_of=...)`: a worker client for a run key, which checks every answer against the cutoff it was given.
+- `jevlin.rl`: `AccountLimiter` (opt-in spacing per process), `RunBudget` (call and spend caps, as a `Client(gate=...)`) and `RolloutTag`.
+- `KeySource.from_file` reads a key of up to 4096 bytes followed by one line ending (`\n` or `\r\n`), as `run_keys.mint` writes it.
+- Run keys need API routes that are beta-only today; a later release note will say when they are live.
+
+### The tool layer
+
+- `jevlin.AsyncClient`: `search`, `fetch` and `run_keys` (`mint`, `list`, `revoke`) as coroutines, run on the client's own thread pool (`max_concurrency`, 1 to 64, 8 by default), with `Client`'s parameters and defaults. `aclose()` and `async with`. A cancelled call that has started still runs to its end and may still be charged.
+- `jevlin.tools`: `ToolSet` (over a `Client`) and `AsyncToolSet` (over an `AsyncClient`) give a model a `search` and a `read` tool, with JSON Schema definitions in the OpenAI, Anthropic and MCP styles and a JSON observation for each call. Dated (a pinned client or `as_of`) or explicitly `live=True`. A tool call never raises for what the model sent; `AuthError`, `SnapshotGuardError`, `ConfigError` and the run budget's caps still raise. A dated search drops, and a dated read withholds, a page timed after the cutoff instant, and a page dated only by a day that starts at or after it.
+- `jevlin.tools.AnswerKeyGuard` and `DEFAULT_ANSWER_KEY_RULES`: an opt-in heuristic that leaves benchmark answer sources (Hugging Face datasets, GitHub, Kaggle, Papers with Code) out of search results and refuses to read them, also when wrapped in an archive or redirect URL, behind a translation proxy host, or reached through a redirect on read.
+
+### Dated reads: date evidence, read providers and saved-copy checks
+
+- `use=` (`"training"`, `"evaluation"` or `"serving"`) on `Client.search` and `Client.fetch`, for a dated call only. The guard refuses an answer whose `use` is not the one sent. A service that does not accept the field yet refuses it.
+- `FetchedPage` has `saved_at`, `saved_basis`, `saved_precision`, `copy_ref`, `published`, `date_evidence`, `attribution` and `tried`; `Citation` has `saved_at`; `SearchResult` and `FetchResult` have `use`. A provider or reason this package has not seen is passed through unchanged.
+- The cutoff guard refuses a copy saved after the cutoff (to the day, when the precision is a day), a `saved_at` it cannot read, and a missing `saved_at` where the copy's basis promises one.
+- The copy-date check judges a day-precision `saved_at` by the end of its own calendar day in its own offset, reads `saved_precision` without regard to ASCII case, and treats an unknown precision as a day.
+- `FetchedPage.attribution` is a frozen mapping that can be hashed, pickled, copied and passed to `dataclasses.asdict`.
+
+## [0.1.0] - 2026-12-11
 
 ### Added
 

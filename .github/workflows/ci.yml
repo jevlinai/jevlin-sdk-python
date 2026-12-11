@@ -81,7 +81,7 @@ jobs:
           "$GITHUB_WORKSPACE/.venv/bin/python" - <<'PY'
           import importlib.resources
           import jevlin
-          assert jevlin.__version__ == "0.1.0", jevlin.__version__
+          assert jevlin.__version__ == "0.2.0", jevlin.__version__
           assert "site-packages" in jevlin.__file__, jevlin.__file__
           assert (importlib.resources.files("jevlin") / "py.typed").is_file()
           print("installed", jevlin.__version__)
