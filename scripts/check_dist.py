@@ -183,6 +183,8 @@ def _check_members(label: str, members: list[Member], allowed: re.Pattern[str], 
                 raise CheckError(f"{label}: member #{n}: refused content in its header fields ({found})")
         if _in_environments(m.name):
             raise CheckError(f"{label}: {m.name}: an environments/ path, which never ships")
+        if "examples" in m.name.split("/"):
+            raise CheckError(f"{label}: {m.name}: examples/ must not ship in an artifact")
         if m.is_dir:
             if m.name not in dirs:
                 raise CheckError(f"{label}: {m.name}: directory is not on the allowed list")

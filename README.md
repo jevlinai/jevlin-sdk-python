@@ -15,6 +15,8 @@ print(Client().search("example query").candidates)
 
 Set `JEVLIN_API_KEY` to a key from https://platform.jevlin.ai. Documentation is at https://docs.jevlin.ai and the API reference at https://docs.jevlin.ai/api.
 
+Short examples for agent and RL frameworks (OpenAI tool calls, MCP, TRL, veRL) are in [`examples/`](examples/README.md); they are not installed with the package.
+
 On macOS, the python.org installers ship Python without trust roots, and the client uses the system's trust roots as Python sees them. Run the "Install Certificates" step once (`Install Certificates.command` in that Python's folder under Applications), or set `SSL_CERT_FILE` to a CA bundle. Without either, every call fails certificate verification (`CERTIFICATE_VERIFY_FAILED`, raised as a `TransportError`).
 
 ## A dated search
