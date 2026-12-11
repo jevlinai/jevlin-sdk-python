@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jevlin-dated-search"
+version = "0.1.0"
+description = "Dated questions answered with web search limited to each question's date, through the jevlin client: an environment for evaluating and training agents."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "jevlin>=0.2.0",
+    "verifiers==0.5.0",
+]
+
+[tool.setuptools]
+packages = ["jevlin_dated_search"]
+
+[tool.setuptools.package-data]
+jevlin_dated_search = ["data/tasks.jsonl"]
+
+# the lock covers Linux and macOS only: verifiers 0.5.0's dependency tree is not locked for Windows
+[tool.uv]
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
+# during development, jevlin comes from this repository
+[tool.uv.sources]
+jevlin = { path = "../..", editable = true }

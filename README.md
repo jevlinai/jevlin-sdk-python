@@ -15,6 +15,8 @@ print(Client().search("example query").candidates)
 
 Set `JEVLIN_API_KEY` to a key from https://platform.jevlin.ai. Documentation is at https://docs.jevlin.ai and the API reference at https://docs.jevlin.ai/api.
 
+Short examples for agent and RL frameworks (OpenAI tool calls, MCP, TRL, veRL) are in [`examples/`](examples/README.md); they are not installed with the package.
+
 On macOS, the python.org installers ship Python without trust roots, and the client uses the system's trust roots as Python sees them. Run the "Install Certificates" step once (`Install Certificates.command` in that Python's folder under Applications), or set `SSL_CERT_FILE` to a CA bundle. Without either, every call fails certificate verification (`CERTIFICATE_VERIFY_FAILED`, raised as a `TransportError`).
 
 ## A dated search
@@ -47,6 +49,8 @@ A read page carries what the service knows about the copy it returned, and each 
 A dated answer is also refused when a copy was saved after the cutoff. `saved_at` is compared as an instant; a copy saved to the day (`saved_precision` of `"day"`) counts only when the end of its own calendar day, in the offset it was written in, is at or before the cutoff, so a copy saved on the cutoff's own day is refused; any other known precision (second, hour or none) is compared as an instant. `saved_precision` is read without regard to ASCII case, and a precision this package does not know is treated as a day. A `saved_at` that cannot be read is refused, and so is a missing one when the copy's basis (`capture`, `revision`, `filing` or `version`) says it has one.
 
 Which providers may answer stays your choice: pass `DatedGuard(as_of, allowed_providers=..., read_providers=...)` and list the names you accept. Without the sets, a provider this package has not seen is accepted.
+
+To train or evaluate an agent on dated questions, see [`environments/jevlin_dated_search`](environments/jevlin_dated_search/README.md): 46 questions, each answered with search and reads limited to its own date. It is a separate project and is not part of the `jevlin` package.
 
 ## Keys
 
