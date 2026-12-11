@@ -43,6 +43,7 @@ _KNOWN_HOSTS = ("api.jevlin.ai",)
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 _BUCKET_BY_PATH = {SEARCH_PATH: "search", FETCH_PATH: "read"}
 _TIERS = ("fast", "balanced", "max")
+_USES = ("training", "evaluation", "serving")
 # the dashes a kept message's `sr` prefix may be written with: ASCII, U+2010-2015, U+2212, U+FE58, U+FE63, U+FF0D
 _DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
 _DASH_CLASS = "\\-\u2010-\u2015\u2212\ufe58\ufe63\uff0d"
@@ -215,6 +216,14 @@ def _valid_page(page: object) -> dict[str, str]:
     raise ValueError("each page is a source id (s_ and 32 hex digits) or an http(s) URL")
 
 
+def _valid_use(use: object, effective: DatedGuard | None) -> str:
+    if not isinstance(use, str) or use not in _USES:
+        raise ValueError("use is training, evaluation or serving")
+    if effective is None:
+        raise ValueError("use needs as_of, a guard or pinned_as_of")
+    return use
+
+
 def _positive_int(name: str, value: object, low: int, high: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < low or (high is not None and value > high):
         raise ValueError(f"{name} is out of range")
@@ -286,8 +295,16 @@ class Client:
         max_results: int | None = None,
         rollout: Mapping[str, str] | None = None,
         view: str | None = None,
+        use: str | None = None,
         guard: DatedGuard | None = None,
     ) -> SearchResult:
+        """Search the web, or search as of a cutoff (`as_of`, `guard` or a pinned client).
+
+        `use` declares what the answer is for: `"training"`, `"evaluation"` or `"serving"`. It needs a dated
+        call and is sent only when given; leave it out and the service applies its default. A service that does
+        not accept the field yet refuses it. A dated answer that does not say it was served for
+        this use is refused (`SnapshotGuardError`).
+        """
         if not isinstance(query, str) or not query.strip() or len(query.encode("utf-8")) > 4096:
             raise ValueError("query must be a non-empty string of at most 4096 bytes")
         effective, body_as_of = self._dated(as_of, guard)
@@ -316,6 +333,8 @@ class Client:
             if view != "merged":
                 raise ValueError('view is "merged"')
             body["view"] = view
+        if use is not None:
+            body["use"] = _valid_use(use, effective)
         reply = self._send("POST", SEARCH_PATH, body, guard=effective)
         return SearchResult.from_wire(reply.body, request_id=reply.request_id)
 
@@ -327,8 +346,14 @@ class Client:
         max_chars: int | None = None,
         offset: int | None = None,
         rollout: Mapping[str, str] | None = None,
+        use: str | None = None,
         guard: DatedGuard | None = None,
     ) -> FetchResult:
+        """Read one to five pages, live or as of a cutoff.
+
+        `use` is as for `search`: a dated read only, sent only when given, refused by a service that does
+        not accept the field yet, and a dated answer that does not say it was served for this use is refused.
+        """
         if isinstance(pages, str) or not isinstance(pages, (list, tuple)):
             raise ValueError("pages is a list of 1 to 5 strings")
         if not all(isinstance(p, str) for p in pages):  # before anything hashes them: a dict page is a ValueError
@@ -348,6 +373,8 @@ class Client:
             body["offset"] = _positive_int("offset", offset, 0)
         if rollout is not None:
             body["rollout"] = validate_rollout(rollout)
+        if use is not None:
+            body["use"] = _valid_use(use, effective)
         reply = self._send("POST", FETCH_PATH, body, guard=effective)
         return FetchResult.from_wire(reply.body, request_id=reply.request_id)
 

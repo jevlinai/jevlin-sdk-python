@@ -33,6 +33,17 @@ def utc_day(t: dt.datetime) -> dt.date:
 
 def _parse(value: object, *, require_time: bool) -> tuple[dt.datetime, str] | None:
     """(aware UTC datetime, the fraction digits as written) or None. Never raises."""
+    parsed = _parse_local(value, require_time=require_time)
+    if parsed is None:
+        return None
+    try:
+        return parsed[0].astimezone(dt.UTC), parsed[1]
+    except (ValueError, OverflowError):
+        return None
+
+
+def _parse_local(value: object, *, require_time: bool) -> tuple[dt.datetime, str] | None:
+    """(aware datetime in the offset as written, the fraction digits as written) or None. Never raises."""
     if not isinstance(value, str):
         return None
     m = _PUBLISHED.fullmatch(value)
@@ -57,7 +68,8 @@ def _parse(value: object, *, require_time: bool) -> tuple[dt.datetime, str] | No
         digits = frac or ""
         micro = int(digits.ljust(6, "0")[:6])
         local = dt.datetime(int(year), int(month), int(day), int(hh), int(mi), int(ss), micro, tzinfo=tz)
-        return local.astimezone(dt.UTC), digits
+        local.astimezone(dt.UTC)  # an instant that cannot be converted is unreadable
+        return local, digits
     except (ValueError, OverflowError):
         return None
 
@@ -75,6 +87,12 @@ def parse_published(value: object) -> dt.datetime | None:
 def parse_instant(value: object) -> dt.datetime | None:
     """A response's time (an echoed `as_of`) as an aware UTC datetime: RFC 3339 with a zone, else None."""
     parsed = _parse(value, require_time=True)
+    return None if parsed is None else parsed[0]
+
+
+def parse_instant_local(value: object) -> dt.datetime | None:
+    """Like parse_instant, but the datetime keeps the offset it was written in (its own calendar day and hour)."""
+    parsed = _parse_local(value, require_time=True)
     return None if parsed is None else parsed[0]
 
 

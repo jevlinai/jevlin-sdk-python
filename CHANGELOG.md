@@ -12,6 +12,14 @@ All notable changes to this package are listed here, in the style of Keep a Chan
 - `KeySource.from_file` reads a key of up to 4096 bytes followed by one line ending (`\n` or `\r\n`), as `run_keys.mint` writes it.
 - Run keys need API routes that are beta-only today; a later release note will say when they are live.
 
+### Dated reads: date evidence, read providers and saved-copy checks
+
+- `use=` (`"training"`, `"evaluation"` or `"serving"`) on `Client.search` and `Client.fetch`, for a dated call only. The guard refuses an answer whose `use` is not the one sent. A service that does not accept the field yet refuses it.
+- `FetchedPage` has `saved_at`, `saved_basis`, `saved_precision`, `copy_ref`, `published`, `date_evidence`, `attribution` and `tried`; `Citation` has `saved_at`; `SearchResult` and `FetchResult` have `use`. A provider or reason this package has not seen is passed through unchanged.
+- The cutoff guard refuses a copy saved after the cutoff (to the day, when the precision is a day), a `saved_at` it cannot read, and a missing `saved_at` where the copy's basis promises one.
+- The copy-date check judges a day-precision `saved_at` by the end of its own calendar day in its own offset, reads `saved_precision` without regard to ASCII case, and treats an unknown precision as a day.
+- `FetchedPage.attribution` is a frozen mapping that can be hashed, pickled, copied and passed to `dataclasses.asdict`.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

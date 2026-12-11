@@ -38,6 +38,16 @@ Every call with an `as_of` is checked by a `DatedGuard`: the request is refused 
 
 `client.fetch(["https://example.com/a"], as_of=...)` reads one to five pages, each named by a URL or by a `source_id` from a merged view. A dated read is refused like a search: served at another cutoff, or with a page whose `published` is after the cutoff's UTC day (by the same rules).
 
+### Evidence, `use` and saved copies
+
+A read page carries what the service knows about the copy it returned, and each field is `None` when the service did not send it: `saved_at` (when the copy was saved), `saved_basis` and `saved_precision` (how that time was found, and how exact it is), `copy_ref`, `published`, `date_evidence`, `attribution` (a read-only, hashable mapping with the licence and links to keep when you reuse the text) and, on a page that failed, `tried`, a tuple of `(provider, outcome)`. A search citation has `saved_at`. `provider`, `reason`, `saved_basis`, `saved_precision` and the outcomes in `tried` are open sets: a value this package has not seen is passed through as sent, never an error.
+
+`use=` on `search` and `fetch` says what an answer is for: `"training"`, `"evaluation"` or `"serving"`. It needs a dated call (`as_of`, a guard or `pinned_as_of`), is sent only when you give it, and any other value is a `ValueError` before anything is sent. A service that does not accept the field yet refuses it, so leave it out against one. When you send it, the answer must say it was served for the same use (`result.use`); an answer that says another use, or none, is refused with a `SnapshotGuardError`.
+
+A dated answer is also refused when a copy was saved after the cutoff. `saved_at` is compared as an instant; a copy saved to the day (`saved_precision` of `"day"`) counts only when the end of its own calendar day, in the offset it was written in, is at or before the cutoff, so a copy saved on the cutoff's own day is refused; any other known precision (second, hour or none) is compared as an instant. `saved_precision` is read without regard to ASCII case, and a precision this package does not know is treated as a day. A `saved_at` that cannot be read is refused, and so is a missing one when the copy's basis (`capture`, `revision`, `filing` or `version`) says it has one.
+
+Which providers may answer stays your choice: pass `DatedGuard(as_of, allowed_providers=..., read_providers=...)` and list the names you accept. Without the sets, a provider this package has not seen is accepted.
+
 ## Keys
 
 The supported ways to get a key are `KeySource.from_file`, `KeySource.from_env` and the default of `Client()` (the `JEVLIN_API_KEY` variable). `Client` takes a `Secret`, never a plain `str`: a string key is a `ValueError`. `Client()` with no key reads `JEVLIN_API_KEY` once, when it is built, and its base URL defaults to `https://api.jevlin.ai` (`jevlin.DEFAULT_BASE_URL`); a missing or unusable variable is a `ConfigError`. Another https host needs `allow_custom_base_url=True`.

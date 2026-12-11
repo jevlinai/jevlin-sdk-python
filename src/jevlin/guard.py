@@ -9,15 +9,18 @@ from typing import NoReturn
 
 from .errors import SnapshotGuardError
 from .evidence import DateEvidence, lookup_date_evidence
-from .timeutil import parse_cutoff, parse_echo, parse_instant, parse_published, utc_day
+from .timeutil import parse_cutoff, parse_echo, parse_instant, parse_instant_local, parse_published, utc_day
 
 SEARCH_PATH = "/v1/search"
 FETCH_PATH = "/v1/fetch"
 
 # the fields this package builds itself (not every field the API accepts)
-SEARCH_FIELDS = frozenset({"query", "as_of", "undated", "tier", "providers", "max_results", "rollout", "view"})
-FETCH_FIELDS = frozenset({"pages", "as_of", "max_chars", "offset", "rollout"})
+SEARCH_FIELDS = frozenset({"query", "as_of", "undated", "tier", "providers", "max_results", "rollout", "view", "use"})
+FETCH_FIELDS = frozenset({"pages", "as_of", "max_chars", "offset", "rollout", "use"})
 _ALLOWED = {SEARCH_PATH: SEARCH_FIELDS, FETCH_PATH: FETCH_FIELDS}
+
+# a copy basis that promises a `saved_at`: a page or citation on one of these without it is refused
+_PROMISED_BASES = frozenset({"capture", "revision", "filing", "version"})
 
 
 def _refuse(message: str) -> SnapshotGuardError:
@@ -39,7 +42,13 @@ class DatedGuard:
 
     `pinned=True` lets a request omit `as_of` (the key itself carries the cutoff); a request that has one must
     still equal the cutoff. `allowed_providers` and `read_providers` (default: not checked) limit which
-    providers may have answered a search or read a page.
+    providers may have answered a search or read a page. Both are opt-in, because the set of providers grows: a
+    name this package has not seen is accepted unless you list the ones you accept, for example
+    `read_providers={"perplexity", "wikipedia", "arxiv", "sec"}`.
+
+    A copy that was saved after the cutoff is refused whatever the provider: its `saved_at` must not be after the
+    cutoff (a copy saved to the day must have its whole day before the cutoff), must be readable when present,
+    and must be present when the copy's basis is capture, revision, filing or version.
 
     A guard is read-only once built: assigning or deleting any attribute is an AttributeError, and calling
     `__init__` again is a TypeError, so the cutoff and the UTC day the checks compare against are always derived
@@ -117,6 +126,10 @@ class DatedGuard:
             raise _refuse("refused: not one of the two dated routes")
         if parse_echo(body.get("as_of")) != self.cutoff:  # whole seconds: .000000001Z is not the cutoff
             raise _refuse("stopped: the response was not served at the cutoff")
+        if "use" in request_body:  # the use the caller declared must be the one the answer says it was served for
+            echoed = body.get("use")
+            if not isinstance(echoed, str) or echoed != request_body["use"]:
+                raise _refuse("stopped: the response was served for another use")
         if path == SEARCH_PATH:
             self._check_search(body, request_body.get("undated") == "drop", "as_of" not in request_body)
         else:
@@ -143,6 +156,7 @@ class DatedGuard:
                 provider = cand.get("provider")
                 if not isinstance(provider, str) or provider not in self._allowed:
                     raise _refuse("stopped: a provider that is not allowed answered")
+            basis, precision = cand.get("saved_basis"), cand.get("saved_precision")
             citations = cand.get("citations")
             if citations is None:
                 continue
@@ -150,12 +164,16 @@ class DatedGuard:
                 raise _refuse("stopped: citations is not a list")
             for cit in citations:
                 self._check_entry(cit, merged=False, drop_undated=drop_undated)
+                if isinstance(cit, dict):
+                    self._check_saved(cit, basis, precision)
         merged = body.get("merged")
         if merged is not None:
             if not isinstance(merged, list):
                 raise _refuse("stopped: merged is not a list")
             for entry in merged:
                 self._check_entry(entry, merged=True, drop_undated=drop_undated)
+                if isinstance(entry, dict):
+                    self._check_saved(entry, None, None)
 
     @staticmethod
     def _providers_within(value: object, allowed: frozenset[str]) -> bool:
@@ -170,10 +188,38 @@ class DatedGuard:
                 raise _refuse("stopped: a page is not an object")
             # a page that carries a published date is checked as a citation is
             self._published_day(page.get("published"))
+            if page.get("status") == "ok":
+                self._check_saved(page, page.get("saved_basis"), page.get("saved_precision"))
             if self._read is not None and page.get("status") == "ok":
                 provider = page.get("provider")
                 if not isinstance(provider, str) or provider not in self._read:
                     raise _refuse("stopped: a page was read from a provider that is not allowed")
+
+    def _check_saved(self, entry: Mapping[str, object], basis: object, precision: object) -> None:
+        """The `saved_at` of a copy: readable, and not after the cutoff. `precision` is folded in ASCII only. At
+        "second", "hour", "none" or no precision it is compared to the second, and equal to the cutoff is kept. At
+        "day", or any precision not known here, the end of the value's own calendar day (in its own offset) must be
+        at or before the cutoff. Absent is refused only when `basis` promised one."""
+        raw = entry.get("saved_at")
+        if raw is None:
+            if isinstance(basis, str) and basis in _PROMISED_BASES:
+                raise _refuse("stopped: a copy has no saved_at though its basis promises one")
+            return
+        saved = parse_instant_local(raw)
+        if saved is None:
+            raise _refuse("stopped: a copy's saved_at cannot be read")
+        folded = precision.lower() if isinstance(precision, str) and precision.isascii() else precision
+        try:
+            if folded is None or folded in ("second", "hour", "none"):
+                over = saved
+            else:
+                # "day", and any precision this package does not know: judged by the whole day, in the value's offset
+                over = dt.datetime.combine(saved.date() + dt.timedelta(days=1), dt.time(), tzinfo=saved.tzinfo)
+            late = over.astimezone(dt.UTC) > self._cutoff
+        except OverflowError:
+            late = True
+        if late:
+            raise _refuse("stopped: a copy was saved after the cutoff")
 
     def _published_day(self, raw: object) -> dt.date | None:
         """The UTC day of a `published` text, or None if there is none or it cannot be read. A day after
