@@ -7,6 +7,7 @@ import json
 import os
 import pickle
 import stat
+import sys
 import tempfile
 import traceback
 import unittest
@@ -549,6 +550,8 @@ class ReplacedPathTests(unittest.TestCase):
                 self.assertEqual(transport.calls, [])
 
     def test_a_directory_others_can_change_is_refused_before_sending(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("POSIX file ownership")
         # the secret file's directory must be the trainer's alone
         for mode in (0o777, 0o770, 0o730, 0o703, 0o1777):
             with self.subTest(mode=oct(mode)):
