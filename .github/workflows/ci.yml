@@ -52,7 +52,7 @@ jobs:
           PYTHONPATH: src
         run: python -B -m unittest discover -s environments/jevlin_dated_search/tests -t environments/jevlin_dated_search
       - name: compile
-        run: python -m compileall -q src tests
+        run: python -m compileall -q src tests environments
 
   type-check:
     name: type check

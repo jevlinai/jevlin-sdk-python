@@ -1,5 +1,6 @@
 """The environments under environments/ never ship: the sdist prunes the folder, and check_dist refuses any
-environments/ path in the wheel or the sdist (the package job's real build runs with the folder present)."""
+environments/ path in the wheel or the sdist (the package job's real build runs with the folder present). CI still
+compiles them and runs their standard-library tests."""
 import pathlib
 import tempfile
 import unittest
@@ -48,6 +49,15 @@ class EnvironmentsExcludedTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.assertIs(check_dist._in_environments(name), refused)
+
+
+class EnvironmentsInCITests(unittest.TestCase):
+    def test_the_unit_tests_job_compiles_the_environments_and_runs_their_tests(self) -> None:
+        # the environments' verifiers modules import nowhere in CI, so only the compile step sees a syntax error there
+        text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("        run: python -m compileall -q src tests environments\n", text)
+        env = "environments/jevlin_dated_search"
+        self.assertIn(f"        run: python -B -m unittest discover -s {env}/tests -t {env}\n", text)
 
 
 if __name__ == "__main__":
