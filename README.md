@@ -50,6 +50,8 @@ A dated answer is also refused when a copy was saved after the cutoff. `saved_at
 
 Which providers may answer stays your choice: pass `DatedGuard(as_of, allowed_providers=..., read_providers=...)` and list the names you accept. Without the sets, a provider this package has not seen is accepted.
 
+To train or evaluate an agent on dated questions, see [`environments/jevlin_dated_search`](environments/jevlin_dated_search/README.md): 46 questions, each answered with search and reads limited to its own date. It is a separate project and is not part of the `jevlin` package.
+
 ## Keys
 
 The supported ways to get a key are `KeySource.from_file`, `KeySource.from_env` and the default of `Client()` (the `JEVLIN_API_KEY` variable). `Client` takes a `Secret`, never a plain `str`: a string key is a `ValueError`. `Client()` with no key reads `JEVLIN_API_KEY` once, when it is built, and its base URL defaults to `https://api.jevlin.ai` (`jevlin.DEFAULT_BASE_URL`); a missing or unusable variable is a `ConfigError`. Another https host needs `allow_custom_base_url=True`.

@@ -4,7 +4,8 @@ Standard library only. Usage: python scripts/check_dist.py dist
 
 The directory holds exactly one wheel and one sdist. The check prints each artifact's files, the package
 version and the version in each artifact's name (all must be equal), and fails on a file outside the allowed
-lists or on text in a refused class. A failure names the file and the class, never the matched text.
+lists, on any path under an `environments/` folder, or on text in a refused class. A failure names the file and
+the class, never the matched text.
 """
 import ast
 import email.parser
@@ -108,6 +109,12 @@ def _bad_name(name: str) -> bool:
     return not name or "\\" in name or any(ord(c) < 0x20 or ord(c) == 0x7F for c in name)
 
 
+def _in_environments(name: str) -> bool:
+    """True when a member is, or lies under, a folder named `environments`: each environment is a project of its
+    own and never ships in the package."""
+    return "environments" in name.rstrip("/").split("/")
+
+
 class Member:
     """One archive member: its name, its bytes, whether it is a directory, and other text it carries."""
 
@@ -174,6 +181,8 @@ def _check_members(label: str, members: list[Member], allowed: re.Pattern[str], 
             found = refused_class(text)
             if found is not None:
                 raise CheckError(f"{label}: member #{n}: refused content in its header fields ({found})")
+        if _in_environments(m.name):
+            raise CheckError(f"{label}: {m.name}: an environments/ path, which never ships")
         if "examples" in m.name.split("/"):
             raise CheckError(f"{label}: {m.name}: examples/ must not ship in an artifact")
         if m.is_dir:
