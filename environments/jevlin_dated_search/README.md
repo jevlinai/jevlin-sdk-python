@@ -15,7 +15,7 @@ The **no-search baseline** separates the two. It gives the same model the same p
 
 `jevlin_dated_search/data/tasks.jsonl`, described in [DATA.md](DATA.md): the fields, the licence (CC BY 4.0 for the task text), how the file is made, the counts and the caveats. Each question has one of four answer types: yes/no, a choice from a list, a number (with a tolerance) or a year.
 
-**Publishing the 46 questions and their gold answers makes them public.** They are no longer a held-out evaluation set for anyone: a model trained after publication may have seen them.
+**Publishing the 46 questions and their gold answers makes them public, and takes them out of any held-out pool.** They are no longer a held-out evaluation set for anyone: a model trained after publication may have seen them.
 
 ## One episode
 
@@ -37,7 +37,55 @@ The **no-search baseline** separates the two. It gives the same model the same p
 - **number:** exactly one number, within the tolerance (`abs`: |answer − gold| ≤ x; `rel`: |answer − gold| ≤ y·|gold|). Thousands separators, `%` and units are allowed ("406,771 km", "3.75%"); two numbers ("3.5 to 3.75") score 0.
 - **year:** exactly one four-digit year, equal to the gold ("February 9, 1987" counts as 1987).
 
-## Running it
+## Running it with verifiers
+
+The package is a [verifiers](https://github.com/PrimeIntellect-ai/verifiers) 0.5.0 taskset with the id `jevlin-dated-search`. It brings no harness of its own: run it with verifiers' stock `null` harness, a chat loop that offers the model the two tools. verifiers' defaults are the `bash` harness and a Prime sandbox, so choose the harness and a local runtime in the config:
+
+```
+vf-run jevlin-dated-search \
+  --env.agent.harness.id null \
+  --env.agent.runtime.type subprocess \
+  --env.taskset.task.tools.key-file /path/to/jevlin.key \
+  -m <model> -n 5
+```
+
+The same from Python:
+
+```python
+import verifiers.v1 as vf
+
+config = vf.resolve_env_config({
+    "taskset": {"id": "jevlin-dated-search", "task": {"tools": {"key_file": "/path/to/jevlin.key"}}},
+    "agent": {"harness": {"id": "null"}, "runtime": {"type": "subprocess"}},
+})
+env = vf.load_environment(config)  # a SingleAgentEnv over the 46 tasks
+```
+
+Both forms were checked offline: the command with `vf-run --dry-run`, which resolves the config and writes it without running anything, and the Python lines as written.
+
+The options, under `"task"` in Python, and under `--env.taskset.task.` on the command line with `-` for `_` (`tools.key-file`):
+
+- `search` (default on). Off: the no-search baseline, the same task and prompt with no tools and no key needed.
+- `tools.key_file`: the path of the Jevlin key file (mode 0600, the key alone on one line). Required with search on.
+- `tools.max_searches` (default 4) and `tools.max_reads` (default 2), each from 0 to 100, per rollout.
+- `tools.answer_key_guard` (default on).
+
+**The key must be a file under verifiers.** Each rollout's tools run in a server process of its own, and verifiers drops every environment variable whose name contains `API_KEY` from that process, so `JEVLIN_API_KEY` never reaches it. The config holds the key file's path, never the key: the server reads the key from the file when it sets up the rollout's tools, and the key stays in the client's `Secret`.
+
+**One rollout.**
+
+- The task's prompt is `render_prompt(item)`, as the user message, with no system prompt.
+- With search on, the rollout gets its own tool server (`toolset.py`), with one `ToolSet` dated at the item's `as_of`. The model sees `search` and `read` with the tool layer's own descriptions, and neither takes a date.
+- The reward, `correct`, is `reward(item, final_reply)`, 1.0 or 0.0. Two metrics count the searches and reads sent.
+- An error the tool layer raises to the operator stops the rollout: a refused key, a result from a later day (`SnapshotGuardError`), a configuration error. The model gets `episode stopped` and none of the error's text. The rollout ends before its next model call, with no reward, and is dropped from reward means and training batches.
+
+**Network on your machine.** Setting up the stock `null` harness needs network access: before its first rollout, it installs its chat program's dependencies with `uv` (and installs `uv` if it is missing). The tool server reaches only the Jevlin API.
+
+**Platforms.** `uv.lock` covers Linux and macOS. Windows is not locked.
+
+**No live run has been made.** Neither the verifiers environment nor the tools have run against the live Jevlin API or a model. Everything here is tested offline (see [Tests](#tests)), and no test runs a rollout through a harness.
+
+## Running it with your own agent loop
 
 ```python
 from jevlin_dated_search import Settings, load_tasks, render_prompt, reward
@@ -55,9 +103,9 @@ for item in load_tasks():
 
 `Settings(search=False)` runs the no-search baseline. The other options: `max_searches` and `max_reads` (each 0 to 100), `answer_key_guard` and `key_file`.
 
-The key is read from `key_file` (mode 0600, the key alone on one line) or, without one, from `JEVLIN_API_KEY`. It lives only in the client's `Secret`: `Settings` holds the file's path, never the key, and no prompt, observation or log record holds it.
+Here the key is read from `key_file` (mode 0600, the key alone on one line) or, without one, from `JEVLIN_API_KEY`. It lives only in the client's `Secret`: `Settings` holds the file's path, never the key, and no prompt, observation or log record holds it.
 
-These parts depend only on the standard library and `jevlin`, and work with any agent loop. The project also declares `verifiers` 0.5.0, for the `verifiers` entry point that wraps them; that entry point is not in this version yet.
+These parts depend only on the standard library and `jevlin`, and import without verifiers.
 
 **Run keys** are not supported here. A run key pins one cutoff, so each `as_of` in the set would need a key of its own. The environment uses one ordinary key and passes each item's cutoff with every call.
 
@@ -67,7 +115,7 @@ Stated as calls, with no prices:
 
 - **Search mode:** at most `max_searches` dated searches and `max_reads` dated page reads, 6 Jevlin calls with the defaults. A call refused for its budget, its arguments or the answer-key guard is not sent. One rollout of each of the 46 questions makes at most 276 calls (184 searches and 92 reads).
 - **Baseline:** no Jevlin calls.
-- **Model calls:** one per agent turn, as your agent loop sets them. No judge model is called.
+- **Model calls:** one per agent turn, as the harness or your agent loop runs them. No judge model is called.
 
 ## The usable window
 
@@ -85,9 +133,12 @@ The policy model's training data must end before these events (January to May 20
 | `jevlin_dated_search/prompt.py` | The prompt, the answer line and the reward |
 | `jevlin_dated_search/scoring.py` | The reference scorer |
 | `jevlin_dated_search/dated_tools.py` | `Settings` and each episode's tools |
+| `jevlin_dated_search/environment.py` | The verifiers taskset, task, reward and metrics |
+| `jevlin_dated_search/toolset.py` | The verifiers tool server: `search` and `read` per rollout |
 | `jevlin_dated_search/data/tasks.jsonl` | The 46 questions |
 | `scripts/copy_tasks.py` | Writes the task file from the full task-set file |
-| `tests/` | The tests, standard library only, against a fake Jevlin API |
+| `uv.lock` | The locked dependencies, for Linux and macOS |
+| `tests/` | The tests, against a fake Jevlin API |
 
 ## Tests
 
@@ -98,3 +149,5 @@ PYTHONPATH=src python -m unittest discover -s environments/jevlin_dated_search/t
 ```
 
 The tests make no network call: a tripwire refuses any connection, and every Jevlin call goes to a fake API that answers with placeholder pages. They cover the task file, the prompt, the answer line, the scorer, the cutoff of every call, the answer-key guard, the key, and whole episodes with a scripted model.
+
+`tests/test_verifiers.py` runs only where verifiers imports, and skips otherwise. Run with verifiers 0.5.0 on the path, it checks that verifiers' own loader finds the taskset and loads the 46 tasks, that the tool server's tools send each item's cutoff and keep the budget and the guard over the fake API, that an operator error stops the rollout and shows the model nothing, and the reward, metrics and stop on finished traces. It runs no rollout: the harness's setup needs network.

@@ -20,6 +20,10 @@ packages = ["jevlin_dated_search"]
 [tool.setuptools.package-data]
 jevlin_dated_search = ["data/tasks.jsonl"]
 
+# the lock covers Linux and macOS only: verifiers 0.5.0's dependency tree is not locked for Windows
+[tool.uv]
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
 # during development, jevlin comes from this repository
 [tool.uv.sources]
 jevlin = { path = "../..", editable = true }
