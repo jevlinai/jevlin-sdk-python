@@ -38,6 +38,8 @@ Every call with an `as_of` is checked by a `DatedGuard`: the request is refused 
 
 `client.fetch(["https://example.com/a"], as_of=...)` reads one to five pages, each named by a URL or by a `source_id` from a merged view. A dated read is refused like a search: served at another cutoff, or with a page whose `published` is after the cutoff's UTC day (by the same rules).
 
+To train or evaluate an agent on dated questions, see [`environments/jevlin_dated_search`](environments/jevlin_dated_search/README.md): 46 questions, each answered with search and reads limited to its own date. It is a separate project and is not part of the `jevlin` package.
+
 ## Keys
 
 The supported ways to get a key are `KeySource.from_file`, `KeySource.from_env` and the default of `Client()` (the `JEVLIN_API_KEY` variable). `Client` takes a `Secret`, never a plain `str`: a string key is a `ValueError`. `Client()` with no key reads `JEVLIN_API_KEY` once, when it is built, and its base URL defaults to `https://api.jevlin.ai` (`jevlin.DEFAULT_BASE_URL`); a missing or unusable variable is a `ConfigError`. Another https host needs `allow_custom_base_url=True`.

@@ -45,6 +45,12 @@ jobs:
           HTTP_PROXY: http://127.0.0.1:9
           PYTHONPATH: src
         run: python -B -m unittest discover -s tests -t .
+      - name: environment tests (standard library)
+        env:
+          HTTPS_PROXY: http://127.0.0.1:9
+          HTTP_PROXY: http://127.0.0.1:9
+          PYTHONPATH: src
+        run: python -B -m unittest discover -s environments/jevlin_dated_search/tests -t environments/jevlin_dated_search
       - name: compile
         run: python -m compileall -q src tests
 
