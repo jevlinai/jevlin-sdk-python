@@ -44,7 +44,7 @@ class DatedGuard:
     still equal the cutoff. `allowed_providers` and `read_providers` (default: not checked) limit which
     providers may have answered a search or read a page. Both are opt-in, because the set of providers grows: a
     name this package has not seen is accepted unless you list the ones you accept, for example
-    `read_providers={"perplexity", "wikipedia", "arxiv", "sec"}`.
+    `read_providers={"provider-a", "provider-b"}`.
 
     A copy that was saved after the cutoff is refused whatever the provider: its `saved_at` must not be after the
     cutoff (a copy saved to the day must have its whole day before the cutoff), must be readable when present,
