@@ -16,6 +16,7 @@ from typing import Any
 from unittest import mock
 
 from jevlin import Client, CallRecord, HttpResponse, RetryPolicy, Secret
+from tests import local_socketpair
 
 SENTINEL = "sr-SENTINELKEY-0f3a9c51d2"
 BASE_URL = "https://api.jevlin.ai"
@@ -340,7 +341,7 @@ class PairEnd(socket.socket):
 def wire(serve: Serve) -> Iterator[PairEnd]:
     """Yields the client end of a socketpair; `serve(server_end, stop)` plays the server in a thread. On exit the
     server is told to stop, both ends are closed and the thread is joined."""
-    raw, server = socket.socketpair()
+    raw, server = local_socketpair()
     client = PairEnd(raw.family, raw.type, raw.proto, fileno=raw.detach())
     stop = threading.Event()
 

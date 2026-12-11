@@ -108,7 +108,9 @@ def _read_key_file(path: str | os.PathLike[str]) -> str | _Refused:
         return _Refused("the key file is a symlink; use the real file")
     if not stat.S_ISREG(before.st_mode):
         return _Refused("the key file is not a regular file")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    # O_BINARY (Windows): without it the file is read in text mode, where CRLF becomes LF and a Ctrl-Z byte ends
+    # the file, so neither the size cap nor the bytes checked would be the file's own
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(p, flags)
     except OSError:

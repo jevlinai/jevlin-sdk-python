@@ -18,6 +18,7 @@ from typing import Any
 from unittest import mock
 
 from jevlin import Client, HttpResponse, Secret, TransportError, UnexpectedResponse, UrllibTransport, __version__
+from tests import local_socketpair
 from jevlin.transport import MAX_BODY_BYTES, _Deadline, _stdlib_verify_flags
 from tests.fakes import (
     SENTINEL,
@@ -618,7 +619,7 @@ class ShortBodyTests(unittest.TestCase):
 
 class DeadlineUnitTests(unittest.TestCase):
     def test_fire_stop_and_late_sockets(self) -> None:
-        a, b = socket.socketpair()
+        a, b = local_socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         a.settimeout(2.0)  # a socket that is not shut down fails the test, it does not hang it
@@ -626,7 +627,7 @@ class DeadlineUnitTests(unittest.TestCase):
         d.watch(a)
         d.fire()
         self.assertEqual(a.recv(1), b"")  # shut down through the duplicate
-        c, e = socket.socketpair()
+        c, e = local_socketpair()
         self.addCleanup(c.close)
         self.addCleanup(e.close)
         c.settimeout(2.0)
@@ -636,7 +637,7 @@ class DeadlineUnitTests(unittest.TestCase):
         self.assertTrue(d.stop())
 
     def test_a_deadline_stopped_in_time_never_fires(self) -> None:
-        a, b = socket.socketpair()
+        a, b = local_socketpair()
         self.addCleanup(a.close)
         self.addCleanup(b.close)
         a.settimeout(2.0)

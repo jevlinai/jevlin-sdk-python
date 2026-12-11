@@ -4,6 +4,7 @@ It is installed when this package is imported and covers every test. The accepta
 own setUp (and only when JEVLIN_ACCEPTANCE=1) and restores it in tearDown.
 """
 import socket
+import sys
 from typing import Any
 
 
@@ -38,6 +39,20 @@ def lift_tripwire() -> None:
 
 def tripwire_active() -> bool:
     return all(getattr(owner, name) is _no_network for owner, name in _NAMES)
+
+
+def local_socketpair() -> tuple[socket.socket, socket.socket]:
+    """A connected pair of sockets in this process. On Windows `socketpair` connects two sockets over 127.0.0.1, so the
+    tripwire is lifted for that one call; nothing leaves the machine and no name is looked up."""
+    if sys.platform != "win32":
+        return socket.socketpair()
+    active = tripwire_active()
+    lift_tripwire()
+    try:
+        return socket.socketpair()
+    finally:
+        if active:
+            install_tripwire()
 
 
 install_tripwire()
