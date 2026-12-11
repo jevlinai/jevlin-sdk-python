@@ -5,19 +5,23 @@ run over a fake Jevlin API, and the task's reward scores the final reply.
 Skipped unless verifiers imports. No rollout runs here: the stock harness installs its chat program with network
 access, and these tests have none."""
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import os
 import pathlib
 import tempfile
 import unittest
+from typing import Any
+from unittest import mock
 
-from jevlin import HttpResponse
+from jevlin import ConfigError, HttpResponse
 from jevlin.tools import definitions
 
 from jevlin_dated_search import render_prompt
+from jevlin_dated_search.dated_tools import Settings
 from jevlin_dated_search.tasks import load_tasks
-from tests.fake_jevlin import PAGE_A, SENTINEL, FakeJevlin, echo_cutoff, entry, https, search_reply
+from tests.fake_jevlin import PAGE_A, PAGE_B, SENTINEL, FakeJevlin, echo_cutoff, entry, https, search_reply
 
 try:
     import verifiers.v1 as vf
@@ -45,14 +49,32 @@ if vf is not None:
 TASKSET_ID = "jevlin-dated-search"
 
 
-def key_file(test: unittest.TestCase) -> str:
-    """The test key in a file only its owner can read, removed after the test."""
+def temp_dir(test: unittest.TestCase) -> pathlib.Path:
+    """A new folder, removed after the test."""
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
-    path = pathlib.Path(tmp.name) / "jevlin.key"
+    return pathlib.Path(tmp.name)
+
+
+def write_key(path: pathlib.Path, mode: int = 0o600) -> pathlib.Path:
+    """The test key, alone on one line, in a file with `mode`."""
     path.write_text(SENTINEL + "\n", encoding="utf-8")
-    os.chmod(path, 0o600)
-    return str(path)
+    os.chmod(path, mode)
+    return path
+
+
+def key_file(test: unittest.TestCase) -> str:
+    """The test key in a file only its owner can read, removed after the test."""
+    return str(write_key(temp_dir(test) / "jevlin.key"))
+
+
+def leaves(value: Any) -> list[str]:
+    """Every key and every scalar value in a JSON value, as text."""
+    if isinstance(value, dict):
+        return [text for k, v in value.items() for text in (str(k), *leaves(v))]
+    if isinstance(value, list):
+        return [text for v in value for text in leaves(v)]
+    return [str(value)]
 
 
 def refused(_call) -> HttpResponse:
@@ -126,6 +148,52 @@ class LoaderTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             JevlinDatedSearchTask.toolsets(JevlinDatedSearchTaskConfig())
         self.assertIn("key_file", str(caught.exception))
+
+    def test_a_relative_key_file_reaches_the_tool_server_as_an_absolute_path(self):
+        # verifiers starts each tool server in a working directory of its own, where a relative path points elsewhere
+        operator_dir, server_dir = temp_dir(self), temp_dir(self)
+        write_key(operator_dir / "jevlin.key")
+        config = JevlinDatedSearchTaskConfig(tools={"key_file": "jevlin.key"})
+        with contextlib.chdir(operator_dir):
+            want = str(pathlib.Path(os.getcwd()) / "jevlin.key")
+            [server] = JevlinDatedSearchTask.toolsets(config)
+        self.assertEqual(server.config.key_file, want)
+        self.assertTrue(os.path.isabs(server.config.key_file))
+        self.assertEqual(config.tools.key_file, "jevlin.key")  # the operator's config is left as given
+        server.transport = FakeJevlin(echo_cutoff(entry(PAGE_A)))
+        with contextlib.chdir(server_dir):
+            asyncio.run(server.setup_task(data_of(load_tasks()[0])))
+            observation = json.loads(asyncio.run(server.search(query="example query")))
+        self.assertEqual(observation["status"], "ok")
+        self.assertEqual(server.transport.calls[0].headers.get("Authorization"), "Bearer " + SENTINEL)
+
+    def test_a_key_file_under_the_home_folder_is_expanded(self):
+        home = temp_dir(self)
+        write_key(home / "jevlin.key")
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+            [server] = JevlinDatedSearchTask.toolsets(JevlinDatedSearchTaskConfig(tools={"key_file": "~/jevlin.key"}))
+        self.assertEqual(server.config.key_file, str(home / "jevlin.key"))
+
+    def test_a_key_file_jevlin_refuses_is_refused_before_any_rollout_and_the_error_names_neither_path_nor_key(self):
+        folder = temp_dir(self)
+        good = write_key(folder / "good.key")
+        cases = {"missing": folder / "missing.key"}
+        if os.name != "nt":  # jevlin checks a key file's mode everywhere but on Windows
+            cases["readable by others"] = write_key(folder / "open.key", mode=0o644)
+        link = folder / "link.key"
+        with contextlib.suppress(OSError):  # where a symlink can be made: refused, as jevlin refuses it, not followed
+            link.symlink_to(good)
+            cases["a symlink"] = link
+        for case, path in cases.items():
+            for given in (str(path), path.name):  # absolute, and relative to the working directory
+                with self.subTest(case=case, given=given), contextlib.chdir(folder):
+                    with self.assertRaises(ConfigError) as caught:
+                        JevlinDatedSearchTask.toolsets(JevlinDatedSearchTaskConfig(tools={"key_file": given}))
+                    shown = str(caught.exception) + repr(caught.exception)
+                    for text in (SENTINEL, str(folder), folder.name, path.name):
+                        self.assertNotIn(text, shown)
+        [server] = JevlinDatedSearchTask.toolsets(JevlinDatedSearchTaskConfig(tools={"key_file": str(good)}))
+        self.assertEqual(server.config.key_file, str(good))
 
     def test_the_config_holds_the_key_files_path_never_the_key(self):
         path = key_file(self)
@@ -210,6 +278,49 @@ class ToolsetTests(unittest.TestCase):
                 shown = first + server.state.model_dump_json()
                 for text in (SENTINEL, secret_title, PAGE_A, later):
                     self.assertNotIn(text, shown)
+
+    def test_the_tools_answer_as_the_tool_layer_does_and_show_nothing_else_of_the_item(self):
+        # the server passes the tool layer's observations on unchanged: for the same responses they equal a bare
+        # ToolSet's, which knows the item only by its cutoff
+        path = key_file(self)
+        hidden_fields = ("gold", "event_date", "resolution_date", "unknowable_because", "sources")
+        for item in load_tasks():
+            with self.subTest(id=item["id"]):
+                earlier = (dt.date.fromisoformat(item["as_of"]) - dt.timedelta(days=3)).isoformat() + "T08:00:00Z"
+                guarded = https("huggingface.co", "/datasets/example/answers")
+                respond = echo_cutoff(entry(PAGE_A, published=earlier), entry(PAGE_B), entry(guarded))
+                server = JevlinDatedSearchToolset(JevlinDatedSearchToolsetConfig(key_file=path))
+                server.transport = FakeJevlin(respond)
+                asyncio.run(server.setup_task(data_of(item)))
+                settings = Settings(key_file=path)
+                bare_transport = FakeJevlin(respond)
+                bare = settings.tools(item, settings.client(transport=bare_transport))
+                assert bare is not None
+                shown = [asyncio.run(server.search(query="example query")), asyncio.run(server.read(url=PAGE_A))]
+                want = [bare.call("search", {"query": "example query"}), bare.call("read", {"url": PAGE_A})]
+                self.assertEqual(shown, want)
+                self.assertEqual([json.loads(o)["status"] for o in shown], ["ok", "ok"])
+                sent = [(c.url, c.json()) for c in server.transport.calls]
+                self.assertEqual(sent, [(c.url, c.json()) for c in bare_transport.calls])
+                hidden = [item["event_date"], item["resolution_date"], item["unknowable_because"], SENTINEL]
+                hidden += [source["url"] for source in item["sources"]]
+                for observation in shown:
+                    for text in hidden:
+                        self.assertNotIn(text, observation)
+                    values = leaves(json.loads(observation))
+                    self.assertNotIn(str(item["gold"]), values)
+                    for name in hidden_fields:
+                        self.assertNotIn(name, values)
+
+    def test_a_server_never_set_up_stops_the_rollout_and_the_model_sees_nothing_of_why(self):
+        server = JevlinDatedSearchToolset(JevlinDatedSearchToolsetConfig(key_file=key_file(self)))
+        server.transport = FakeJevlin(echo_cutoff(entry(PAGE_A)))
+        reply = asyncio.run(server.search(query="example query"))  # setup_task never ran
+        self.assertEqual(reply, STOPPED)
+        self.assertEqual(server.state.stop_reason, "RuntimeError")
+        self.assertNotIn("not set up", reply)
+        self.assertEqual(asyncio.run(server.read(url=PAGE_A)), STOPPED)
+        self.assertEqual(server.transport.calls, [])
 
     def test_setup_without_a_key_file_fails_before_any_call(self):
         server = JevlinDatedSearchToolset(JevlinDatedSearchToolsetConfig())

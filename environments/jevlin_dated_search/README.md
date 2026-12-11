@@ -72,6 +72,8 @@ The options, under `"task"` in Python, and under `--env.taskset.task.` on the co
 
 **The key must be a file under verifiers.** Each rollout's tools run in a server process of its own, and verifiers drops every environment variable whose name contains `API_KEY` from that process, so `JEVLIN_API_KEY` never reaches it. The config holds the key file's path, never the key: the server reads the key from the file when it sets up the rollout's tools, and the key stays in the client's `Secret`.
 
+**The key file is checked when the run starts.** Before any rollout, the environment makes `tools.key_file` an absolute path (`~` expanded, a relative path taken from the directory you start the run in) and checks the file with `jevlin`'s rules: it must exist, be a regular file and not a symlink, and be readable by its owner alone. A file that fails stops the run there with a `ConfigError` whose text names neither the path nor the key. Each tool server gets the absolute path, since it runs in a working directory of its own. The check runs again as each rollout's tool server is built.
+
 **One rollout.**
 
 - The task's prompt is `render_prompt(item)`, as the user message, with no system prompt.
@@ -150,4 +152,4 @@ PYTHONPATH=src python -m unittest discover -s environments/jevlin_dated_search/t
 
 The tests make no network call: a tripwire refuses any connection, and every Jevlin call goes to a fake API that answers with placeholder pages. They cover the task file, the prompt, the answer line, the scorer, the cutoff of every call, the answer-key guard, the key, and whole episodes with a scripted model.
 
-`tests/test_verifiers.py` runs only where verifiers imports, and skips otherwise. Run with verifiers 0.5.0 on the path, it checks that verifiers' own loader finds the taskset and loads the 46 tasks, that the tool server's tools send each item's cutoff and keep the budget and the guard over the fake API, that an operator error stops the rollout and shows the model nothing, and the reward, metrics and stop on finished traces. It runs no rollout: the harness's setup needs network.
+`tests/test_verifiers.py` runs only where verifiers imports, and skips otherwise. Run with verifiers 0.5.0 on the path, it checks that verifiers' own loader finds the taskset and loads the 46 tasks; that the key file's path reaches each tool server absolute, and that a missing file, one others can read or a symlink is refused before any rollout; that the tool server's tools send each item's cutoff, keep the budget and the guard over the fake API, and answer exactly as the tool layer does; that an operator error, or a server whose setup never ran, stops the rollout and shows the model nothing; and the reward, metrics and stop on finished traces. It runs no rollout: the harness's setup needs network.

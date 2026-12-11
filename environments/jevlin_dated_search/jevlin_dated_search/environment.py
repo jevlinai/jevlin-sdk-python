@@ -8,10 +8,20 @@ and the model sees only the prompt. The reward, `correct`, is the scorer on the 
 With `search` on (the default), each rollout gets its own tool server, `JevlinDatedSearchToolset`: `search` and
 `read` dated at the item's `as_of`. With `search` off, the task is the same with no tools: the no-search baseline.
 The environment brings no harness of its own: run it with the stock `null` harness.
+
+`toolsets()` runs in the main process: when the run starts, before any rollout, and again as each rollout's server
+is built. It makes `tools.key_file` absolute (with `~` expanded) against the main process's working directory and
+checks the file there with `jevlin`'s own key-file rules, so a missing file, one others can read or a symlink stops
+the run before any rollout starts. Each tool server then gets the absolute path: it runs in a working directory of
+its own, where a relative path would point elsewhere. The path is made absolute without following links or folding
+`..`, so the file checked is the file the operator named, and a key file that is a symlink is still refused.
 """
+import os
+import pathlib
 from typing import Any
 
 import verifiers.v1 as vf
+from jevlin import KeySource
 
 from .prompt import render_prompt, reward
 from .tasks import load_tasks
@@ -37,7 +47,8 @@ class JevlinDatedSearchTask(
 ):
     @classmethod
     def toolsets(cls, config: JevlinDatedSearchTaskConfig) -> list[vf.Toolset]:
-        """One `JevlinDatedSearchToolset` per rollout with search on, none with it off."""
+        """One `JevlinDatedSearchToolset` per rollout with search on, none with it off. The key file's path is made
+        absolute and the file checked here; a refusal is a `ConfigError` that names neither the path nor the key."""
         if not config.search:
             return []
         if config.tools.key_file is None:
@@ -45,7 +56,9 @@ class JevlinDatedSearchTask(
                 "search needs the Jevlin key file's path: set env.taskset.task.tools.key_file "
                 "(the tool server does not see JEVLIN_API_KEY)"
             )
-        return [JevlinDatedSearchToolset(config.tools)]
+        path = str(pathlib.Path(os.path.expanduser(config.tools.key_file)).absolute())
+        KeySource.from_file(path)  # the check; the key it returns is dropped here
+        return [JevlinDatedSearchToolset(config.tools.model_copy(update={"key_file": path}))]
 
     @vf.stop(skip_scoring=True)
     def tools_stopped(self, trace: vf.Trace) -> bool | tuple[bool, dict[str, str]]:
