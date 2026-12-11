@@ -16,3 +16,14 @@ This repository is public, and GitHub deployment environments are available to i
 
 - `scripts/check_dist.py dist` runs in the `package` job on every pull request and in the `build` job of `release.yml`. It prints every file in the wheel and the sdist, requires the package version and every version inside the artifacts to be equal, and fails on any file outside the allowed lists or any text that looks like a key, an internal name or path, a test sentinel, or a URL on a host that is not allowed.
 - `scripts/check_hygiene.py` runs in the `hygiene` job on every pull request and push to `main`. It reads every committed file and refuses internal names (matched by hash), local paths, email addresses and key shapes. Both scripts share `scripts/_rules.py`. To add a name to refuse, run `python scripts/check_hygiene.py --hash NAME` on your own machine, and commit only the hash it prints.
+
+## Before announcing run keys as live
+
+Run these by hand against the deployment that serves run keys, in order:
+
+1. Mint with a `keys:mint` key: a budget of 2 searches and 2 reads, `spend_micros` 20000, expiring in 1 hour, to a `secret_file`.
+2. `list()` shows the key without its secret.
+3. A pinned search with no `as_of` is served with `filters_applied.as_of.source == "key"`.
+4. A pinned read echoes the key's `as_of`.
+5. The pinned key on `/v1/run-keys` gets `403 pinned_key_dated_only`.
+6. `revoke()` the key; the run key's next search gets `401`.

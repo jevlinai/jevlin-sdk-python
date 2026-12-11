@@ -3,15 +3,17 @@ import contextlib
 import datetime as dt
 import json
 import logging
+import re
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from ._version import __version__
 from .errors import (
     AuthError,
+    JevlinError,
     RateLimitExhausted,
     RateLimited,
     RequestRefused,
@@ -25,6 +27,7 @@ from .errors import (
 from .guard import FETCH_PATH, SEARCH_PATH, DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, _finite, parse_retry_after
+from .run_keys import RUN_KEYS_PATH, RunKeys, echoes_key, key_route_methods, scrub_keys
 from .timeutil import fmt_z, parse_cutoff
 from .transport import MAX_TIMEOUT_S, HttpResponse, Transport, UrllibTransport
 from .types import SOURCE_ID_RE, CallRecord, FetchResult, SearchResult, validate_rollout
@@ -40,6 +43,15 @@ _KNOWN_HOSTS = ("api.jevlin.ai",)
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 _BUCKET_BY_PATH = {SEARCH_PATH: "search", FETCH_PATH: "read"}
 _TIERS = ("fast", "balanced", "max")
+# the dashes a kept message's `sr` prefix may be written with: ASCII, U+2010-2015, U+2212, U+FE58, U+FE63, U+FF0D
+_DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
+_DASH_CLASS = "\\-\u2010-\u2015\u2212\ufe58\ufe63\uff0d"
+# a kept message's key token: `sr`, a dash, then the alphabet the mint accepts for a key (printable ASCII but space),
+# so a key is redacted up to the next space whatever punctuation it holds; a bare `sr-` is a token too
+_SR_TOKEN = re.compile(f"sr[{_DASH_CLASS}][!-~{_DASH_CLASS}]*", re.IGNORECASE)
+_KEPT_MESSAGE_CHARS = 300
+_KEPT_MESSAGE_MAX_IN = 8192  # a longer message is not kept at all (the redaction's work stays bounded)
+_E = TypeVar("_E", bound=JevlinError)
 
 
 class Limiter(Protocol):
@@ -65,12 +77,14 @@ class _NullLimiter:
 
 @dataclass(frozen=True)
 class Reply:
-    """A 200 answer: the parsed JSON object, the request id, the lowercased response headers."""
+    """A 200 answer: the parsed JSON object (scrubbed of the active key), the request id, the lowercased response
+    headers, and, on a run-key route, whether the answer held this client's key in any case before the scrub."""
 
     body: dict[str, object]
     request_id: str | None
     status: int
     headers: Mapping[str, str]
+    own_key_echoed: bool = False
 
 
 def check_base_url(base_url: str, *, allow_custom_base_url: bool, allow_loopback: bool) -> str:
@@ -254,6 +268,11 @@ class Client:
         # also for a Client whose __init__ raised early: Python 3.11's capture_locals does not catch a failing repr
         return f"Client(base_url={getattr(self, '_base_url', None)!r}, key=<redacted>)"
 
+    @property
+    def run_keys(self) -> RunKeys:
+        """Pinned run keys: `mint`, `list` and `revoke`. The client's key must hold `keys:mint`."""
+        return RunKeys(self)
+
     # ------------------------------------------------------------------ public calls
 
     def search(
@@ -393,13 +412,24 @@ class Client:
         retry_statuses: frozenset[int] = DEFAULT_RETRY_STATUSES,
         guard: DatedGuard | None = None,
         kind: str | None = None,
+        success: int = 200,
+        keep_message: frozenset[str] = frozenset(),
     ) -> Reply:
         """One call: the retry loop around the transport. The seam for routes this class does not wrap.
 
         `retry_statuses` governs every retry: a 429 in it is retried (Retry-After honoured, within the policy), a
         5xx in it is retried once; a 429 or 5xx outside it raises at once (`RateLimited`, `ServerError`) without
         sleeping. Other statuses in the set change nothing. `kind` ("search" or "read") names the limiter bucket
-        and gate kind of a route other than search and fetch.
+        and gate kind of a route other than search and fetch; on a search or fetch path it overrides the path's
+        bucket (the gate still runs).
+
+        The run-key routes (`POST` and `GET /v1/run-keys`, `DELETE /v1/run-keys/{id}`) are recognised by path:
+        they spend nothing, so they take no limiter slot, no gate and no guard. `kind`, a `guard` or another
+        method on one of them is a `ValueError`.
+
+        `success` is the one status that returns a reply: 200, or 201 on a mint (`POST /v1/run-keys`). Any other
+        2xx is an `UnexpectedResponse`. `keep_message` names service codes whose `message` the raised error keeps
+        in `.message`, redacted (see `JevlinError`).
 
         A search or fetch body with `as_of` and no `guard` gets `DatedGuard(body["as_of"])`. Other routes get no
         default guard (a guard covers only the two dated routes). A
@@ -408,9 +438,26 @@ class Client:
         if not isinstance(path, str) or "?" in path or "#" in path or path.endswith("/"):
             # the default guard below matches the route exactly: "/v1/search?x=1" or "/v1/search/" would slip past
             raise ValueError("a path has no query, no fragment and no trailing slash")
-        bucket = kind if kind is not None else _BUCKET_BY_PATH.get(path)
-        if bucket is None or bucket not in ("search", "read"):
-            raise ValueError("a call is a search or a read")
+        key_methods = key_route_methods(path)
+        bucket: str | None
+        if key_methods is not None:
+            if kind is not None:
+                raise ValueError("a run-key route takes no kind: it spends nothing")
+            if method not in key_methods:
+                raise ValueError("a run-key route takes only its own methods")
+            if method != "POST" and body is not None:
+                raise ValueError("a run-key GET or DELETE takes no body")
+            if guard is not None:
+                raise ValueError("a run-key route takes no guard")
+            bucket = None
+        else:
+            bucket = kind if kind is not None else _BUCKET_BY_PATH.get(path)
+            if bucket is None or bucket not in ("search", "read"):
+                raise ValueError("a call is a search or a read")
+        if success != 200 and not (success == 201 and method == "POST" and path == RUN_KEYS_PATH):
+            raise ValueError("success is 200, or 201 on a run-key mint")
+        if not isinstance(keep_message, frozenset):
+            raise ValueError("keep_message is a frozenset of codes")
         if guard is None and path in _BUCKET_BY_PATH and body is not None and "as_of" in body:
             # the default guard cannot be skipped through this seam: a dated search or read is always checked
             as_of = body["as_of"]
@@ -435,12 +482,14 @@ class Client:
             step = policy.step(sleeps + 1)
             if guard is not None:
                 guard.check_request(method, path, body)
-            if self._gate is not None:
-                self._gate.before(bucket)
+            gate = self._gate if bucket is not None else None  # a run-key route spends nothing: no gate
+            if gate is not None and bucket is not None:
+                gate.before(bucket)
             resp: HttpResponse | None = None
             parsed: dict[str, object] | None = None
+            own_key_echoed = False
             try:
-                with self._limiter.slot(bucket):
+                with self._limiter.slot(bucket) if bucket is not None else contextlib.nullcontext():
                     # the headers are built inline, so no frame of this method ever holds the key
                     resp = self.transport.request(
                         method,
@@ -450,10 +499,10 @@ class Client:
                         timeout_s=self._timeout_s,
                     )
                 if resp.status is not None:
-                    parsed = self._scrubbed(_json_object(resp.body), guard, resp.status)
+                    parsed, own_key_echoed = self._parsed(resp.body, guard, resp.status, key_methods is not None)
             finally:
-                if self._gate is not None:
-                    self._gate.after(_record(bucket, attempt, resp, parsed, self._unechoed))
+                if gate is not None and bucket is not None:
+                    gate.after(_record(bucket, attempt, resp, parsed, self._unechoed))
             if resp is None:  # not reached: the call above either returned or raised
                 raise TransportError(None)
             status = resp.status
@@ -469,32 +518,33 @@ class Client:
                 detail = "response body too large" if resp.error == "body too large" else "response not read"
                 raise UnexpectedResponse(detail, status=status, request_id=rid)
             code = self._unechoed(clean_code(parsed.get("code"))) if parsed is not None and status >= 400 else None
-            if status == 200:
+            kept = parsed if code is not None and code in keep_message else None
+            if status == success:
                 if parsed is None:
                     raise UnexpectedResponse("response is not a JSON object", status=status, request_id=rid)
                 if guard is not None:
                     guard.check_response(path, parsed, body if body is not None else {})
-                return Reply(parsed, rid, status, rheaders)
-            if status < 200 or 200 < status < 300:
+                return Reply(parsed, rid, status, rheaders, own_key_echoed)
+            if status < 300:
                 raise UnexpectedResponse("unexpected status", status=status, request_id=rid)
             if 300 <= status < 400:
                 raise UnexpectedResponse("redirect not followed", status=status, request_id=rid)
             if status in (401, 402, 403):
-                raise AuthError(status=status, code=code, request_id=rid)
+                raise self._keep(AuthError(status=status, code=code, request_id=rid), kept)
             if status == 429:
                 v = parse_retry_after(_header(rheaders, "retry-after"))
                 if status not in retry_statuses:
-                    raise RateLimited(retry_after_s=v, status=status, code=code, request_id=rid)
+                    raise self._keep(RateLimited(retry_after_s=v, status=status, code=code, request_id=rid), kept)
                 self._check_ceiling(v, status, code, rid)
                 wait = max(v, step) if v is not None else step
                 self._check_total(waited, wait, v, status, code, rid)
                 log.debug("%s %s retry wait_s=%g", method, path, wait)
                 continue
             if 400 <= status < 500:
-                raise RequestRefused(status=status, code=code, request_id=rid)
+                raise self._keep(RequestRefused(status=status, code=code, request_id=rid), kept)
             if 500 <= status < 600:
                 if status not in retry_statuses or retried_5xx:
-                    raise ServerError(status=status, code=code, request_id=rid)
+                    raise self._keep(ServerError(status=status, code=code, request_id=rid), kept)
                 v = parse_retry_after(_header(rheaders, "retry-after"))
                 self._check_ceiling(v, status, code, rid)
                 wait = max(v, policy.base_wait_s) if v is not None else step
@@ -503,6 +553,76 @@ class Client:
                 log.debug("%s %s retry wait_s=%g", method, path, wait)
                 continue
             raise UnexpectedResponse("unexpected status", status=status, request_id=rid)
+
+    def _keep(self, exc: _E, parsed: Mapping[str, object] | None) -> _E:
+        """`exc`, with `.message` set from the body's `message` when the call asked to keep its code."""
+        if parsed is not None:
+            exc.message = self._kept_text(parsed.get("message"))
+        return exc
+
+    def _kept_text(self, raw: object) -> str | None:
+        """The service's message, made safe to keep. None if there is no message string, or if it is longer than
+        8192 characters (it is dropped, never cut before the redaction). Otherwise, in order:
+
+        1. every character but printable ASCII and the dashes above is dropped, so no control, format, non-ASCII
+           space or look-alike letter can split a key past the next steps;
+        2. redaction, before the printable-ASCII filter so a key written with a Unicode dash is still found: this
+           client's key is removed (any case), every `sr` + dash + printable-ASCII token (any case, any of the
+           dashes; it runs to the next space, as a minted key may hold any printable ASCII but space) becomes
+           `sr-<redacted>`, and the key is removed again;
+        3. the remaining dashes outside ASCII are dropped, and step 2 runs again (dropping them can join a token);
+        4. the result is cut to 300 characters.
+        """
+        if not isinstance(raw, str) or len(raw) > _KEPT_MESSAGE_MAX_IN:
+            return None
+        # the response scrub has already replaced exact copies of the key by `<redacted>`: those tokens go first,
+        # so a key split around a copy of itself joins again and is removed below, as if the copies had been
+        raw = raw.replace(REDACTED, "")
+        text = self._redacted("".join(ch for ch in raw if " " <= ch <= "~" or ch in _DASHES))
+        text = self._redacted("".join(ch for ch in text if " " <= ch <= "~"))
+        return text[:_KEPT_MESSAGE_CHARS]
+
+    def _holds_own_key(self, value: object) -> bool:
+        """True if any string in `value` (a parsed JSON value at any depth, object keys too) holds this client's
+        key, in any case. The key stays in this call's frames, which return before anything can raise."""
+        return echoes_key(value, self._key.reveal())
+
+    def _scrub_with_own_key(self, value: object, others: Sequence[str]) -> object:
+        """`value` (a parsed JSON value, changed in place) with `others` and this client's key, in any case,
+        replaced by `<redacted>` in every string, together and until none is left (`scrub_keys`)."""
+        return scrub_keys(value, [*others, self._key.reveal()])
+
+    def _redacted(self, text: str) -> str:
+        text = self._without_key(text)
+        return self._without_key(_SR_TOKEN.sub("sr-<redacted>", text))
+
+    def _without_key(self, text: str) -> str:
+        """`text` with every occurrence of this client's key removed, in any case. The key is printable ASCII and
+        `text` holds only ASCII and dashes here, so lowering keeps every index. A removal can join two halves into
+        the key again: repeat until none."""
+        while True:
+            lowered = text.lower()
+            start = lowered.find(self._key.reveal().lower())
+            if start < 0:
+                return text
+            kept: list[str] = []
+            end = 0
+            while start >= 0:
+                kept.append(text[end:start])
+                end = start + len(self._key.reveal())
+                start = lowered.find(self._key.reveal().lower(), end)
+            kept.append(text[end:])
+            text = "".join(kept)
+
+    def _parsed(
+        self, body: bytes, guard: DatedGuard | None, status: int | None, key_route: bool
+    ) -> tuple[dict[str, object] | None, bool]:
+        """The response body parsed and scrubbed (`_scrubbed`); and, on a run-key route, whether it held this
+        client's key, in any case, before the scrub. The run-key custody checks treat that as an echo (a mint's 201
+        is then not delivered), as they would if the scrub had not hidden it."""
+        found = _json_object(body)
+        echoed = key_route and self._holds_own_key(found)
+        return self._scrubbed(found, guard, status), echoed
 
     def _scrubbed(
         self, parsed: dict[str, object] | None, guard: DatedGuard | None, status: int | None

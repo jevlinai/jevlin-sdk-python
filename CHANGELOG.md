@@ -2,6 +2,16 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
+## [0.2.0] - unreleased
+
+### Run keys and `jevlin.rl`
+
+- Run keys: `client.run_keys.mint`, `list` and `revoke`. A minted key is pinned to a cutoff, with a budget, scopes and an expiry; its secret goes to a new 0600 file (`secret_file=`) or to a `Secret` (`return_secret=True`), and a 201 that does not describe the key asked for, or whose secret cannot be delivered, is revoked with one `DELETE`.
+- `Client(pinned_as_of=...)`: a worker client for a run key, which checks every answer against the cutoff it was given.
+- `jevlin.rl`: `AccountLimiter` (opt-in spacing per process), `RunBudget` (call and spend caps, as a `Client(gate=...)`) and `RolloutTag`.
+- `KeySource.from_file` reads a key of up to 4096 bytes followed by one line ending (`\n` or `\r\n`), as `run_keys.mint` writes it.
+- Run keys need API routes that are beta-only today; a later release note will say when they are live.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

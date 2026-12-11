@@ -122,13 +122,15 @@ def _read_key_file(path: str | os.PathLike[str]) -> str | _Refused:
         mode = stat.S_IMODE(after.st_mode)
         if not _IS_WINDOWS and mode & 0o077:
             return _Refused(f"the key file is readable by others (mode {mode:o}); run chmod 600 on it first")
-        raw = os.read(fd, _MAX_KEY_BYTES + 1)
+        raw = os.read(fd, _MAX_KEY_BYTES + 3)
     except OSError:
         return _Refused("cannot read the key file")
     finally:
         os.close(fd)
-    if len(raw) > _MAX_KEY_BYTES:
-        return _Refused("the key file is larger than 4096 bytes")
+    # the key (at most 4096 bytes) plus one line ending, as `run_keys.mint` writes it
+    framed = raw[:-2] if raw.endswith(b"\r\n") else raw[:-1] if raw.endswith(b"\n") else raw
+    if len(framed) > _MAX_KEY_BYTES:
+        return _Refused("the key file is larger than 4096 bytes and one line ending")
     text = _decode(raw)
     if text is None:
         return _Refused("the key file is not UTF-8 text")
@@ -152,7 +154,8 @@ class KeySource:
     def from_file(path: str | os.PathLike[str]) -> Secret:
         """The file must exist, be a regular file (a symlink is refused), have no group or other permission bits
         (not checked on Windows: keep the file in a directory only you can read) and hold the key alone on one
-        line. It is read as UTF-8; one leading byte-order mark is dropped."""
+        line: at most 4096 bytes, plus one trailing `\n` or `\r\n`. It is read as UTF-8; one leading byte-order
+        mark is dropped."""
         found = _read_key_file(path)
         del path  # a key passed here by mistake stays out of the raising frame
         if isinstance(found, _Refused):

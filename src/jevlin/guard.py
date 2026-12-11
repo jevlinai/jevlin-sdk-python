@@ -110,20 +110,25 @@ class DatedGuard:
     # ------------------------------------------------------------------ responses
 
     def check_response(self, path: str, body: Mapping[str, object], request_body: Mapping[str, object]) -> None:
+        """A search sent without `as_of` (a pinned run key's call) must also say `filters_applied.as_of.source`
+        is `"key"`: the key's cutoff was applied. A read has no `filters_applied`; its top-level
+        `as_of` echo is its check, as for every read."""
         if path not in _ALLOWED:
             raise _refuse("refused: not one of the two dated routes")
         if parse_echo(body.get("as_of")) != self.cutoff:  # whole seconds: .000000001Z is not the cutoff
             raise _refuse("stopped: the response was not served at the cutoff")
         if path == SEARCH_PATH:
-            self._check_search(body, request_body.get("undated") == "drop")
+            self._check_search(body, request_body.get("undated") == "drop", "as_of" not in request_body)
         else:
             self._check_fetch(body)
 
-    def _check_search(self, body: Mapping[str, object], drop_undated: bool) -> None:
+    def _check_search(self, body: Mapping[str, object], drop_undated: bool, key_cutoff: bool) -> None:
         filters = body.get("filters_applied")
         counts = filters.get("as_of") if isinstance(filters, dict) else None
         if not isinstance(counts, dict) or parse_echo(counts.get("cutoff")) != self.cutoff:
             raise _refuse("stopped: filters_applied.as_of does not name the cutoff")
+        if key_cutoff and counts.get("source") != "key":
+            raise _refuse("stopped: a search sent without as_of was not served at the key's cutoff (source is not key)")
         decision = body.get("decision")
         if self._allowed is not None and isinstance(decision, dict) and "providers" in decision:
             if not self._providers_within(decision["providers"], self._allowed):

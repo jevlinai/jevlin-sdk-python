@@ -265,7 +265,7 @@ class GuardSeamTests(unittest.TestCase):
         self.assertEqual(transport.calls[0].json()["as_of"], CUTOFF)
 
     def test_only_a_pinned_client_omits_as_of(self) -> None:
-        body = search_body()
+        body = search_body(source="key")
         transport = FakeTransport(ok(body), ok(body))
         client = make_client(transport, pinned_as_of=CUTOFF)
         client.search("q")
@@ -290,12 +290,12 @@ class GuardSeamTests(unittest.TestCase):
                 self.assertEqual(transport.calls, [])
 
     def test_a_matching_guard_on_a_pinned_client_keeps_its_provider_limits(self) -> None:
-        transport = FakeTransport(ok(search_body()), ok(search_body(candidates=[candidate(provider="y")])))
+        transport = FakeTransport(ok(search_body(source="key")), ok(search_body(candidates=[candidate(provider="y")])))
         client = make_client(transport, pinned_as_of=CUTOFF)
         client.search("q", guard=DatedGuard(CUTOFF, pinned=True, allowed_providers=("perplexity-search",)))
         client.search("q", as_of="2026-03-01T01:00:00+01:00")  # the same instant
         self.assertEqual([c.json() for c in transport.calls], [{"query": "q"}, {"query": "q", "as_of": CUTOFF}])
-        transport = FakeTransport(ok(search_body(candidates=[candidate(provider="y")])))
+        transport = FakeTransport(ok(search_body(candidates=[candidate(provider="y")], source="key")))
         with self.assertRaises(SnapshotGuardError):
             make_client(transport, pinned_as_of=CUTOFF).search(
                 "q", guard=DatedGuard(CUTOFF, pinned=True, allowed_providers=("perplexity-search",))
@@ -303,7 +303,7 @@ class GuardSeamTests(unittest.TestCase):
 
     def test_a_pinned_clients_search_and_fetch_check_the_reply(self) -> None:
         # a pinned body has no as_of, so only the guard search() and fetch() pass on checks the reply
-        late = search_body(candidates=[candidate([citation(published="2026-03-09")])])
+        late = search_body(candidates=[candidate([citation(published="2026-03-09")])], source="key")
         with self.assertRaises(SnapshotGuardError):
             make_client(FakeTransport(ok(late)), pinned_as_of=CUTOFF).search("q")
         with self.assertRaises(SnapshotGuardError):
@@ -435,11 +435,18 @@ class ErrorTests(unittest.TestCase):
         self.assertEqual(len(transport.calls), 1)
 
     def test_a_send_to_an_unknown_route_needs_a_kind(self) -> None:
-        client = make_client(FakeTransport(ok({"ok": True})))
+        client = make_client(FakeTransport(ok({"ok": True}), ok({"run_keys": []}), ok({"id": "rk1", "revoked": True})))
         with self.assertRaises(ValueError):
             client._send("GET", "/v1/other", None)
         reply = client._send("GET", "/v1/other", None, kind="read")
         self.assertEqual(reply.body, {"ok": True})
+        # the run-key routes are the one exception: recognised by path, they take no kind
+        self.assertEqual(client._send("GET", "/v1/run-keys", None).body, {"run_keys": []})
+        self.assertEqual(client._send("DELETE", "/v1/run-keys/rk1", None).body, {"id": "rk1", "revoked": True})
+        for method, path in (("GET", "/v1/run-keys"), ("DELETE", "/v1/run-keys/rk1")):
+            with self.subTest(method=method, path=path):
+                with self.assertRaises(ValueError):
+                    client._send(method, path, None, kind="read")
 
 
 class RecordTests(unittest.TestCase):

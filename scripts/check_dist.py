@@ -59,7 +59,7 @@ def version_from_headers(text: str, what: str) -> str:
 def _wheel_allowed(version: str) -> re.Pattern[str]:
     info = re.escape(f"jevlin-{version}.dist-info")
     return re.compile(
-        rf"jevlin/[A-Za-z0-9_]+\.py|jevlin/py\.typed|{info}/(?:METADATA|WHEEL|RECORD|top_level\.txt|licenses/LICENSE)"
+        rf"jevlin/(?:rl/)?[A-Za-z0-9_]+\.py|jevlin/py\.typed|{info}/(?:METADATA|WHEEL|RECORD|top_level\.txt|licenses/LICENSE)"
     )
 
 
@@ -68,13 +68,13 @@ def _sdist_allowed(version: str) -> re.Pattern[str]:
     egg = "|".join(re.escape(n) for n in _EGG_INFO_FILES)
     return re.compile(
         rf"{top}/(?:PKG-INFO|pyproject\.toml|setup\.cfg|README\.md|LICENSE|CHANGELOG\.md|MANIFEST\.in"
-        rf"|src/jevlin/[A-Za-z0-9_]+\.py|src/jevlin/py\.typed|src/jevlin\.egg-info/(?:{egg}))"
+        rf"|src/jevlin/(?:rl/)?[A-Za-z0-9_]+\.py|src/jevlin/py\.typed|src/jevlin\.egg-info/(?:{egg}))"
     )
 
 
 def _sdist_dirs(version: str) -> frozenset[str]:
     top = f"jevlin-{version}"
-    return frozenset({top, f"{top}/src", f"{top}/src/jevlin", f"{top}/src/jevlin.egg-info"})
+    return frozenset({top, f"{top}/src", f"{top}/src/jevlin", f"{top}/src/jevlin/rl", f"{top}/src/jevlin.egg-info"})
 
 
 def refused_class(text: str) -> str | None:

@@ -189,6 +189,33 @@ class CheckDistTests(unittest.TestCase):
                         run(directory)
                     self.assertIn("not on the allowed list", str(cm.exception))
 
+    def test_the_rl_sub_package_ships_and_no_other_sub_package_does(self) -> None:
+        top = "jevlin-0.1.0"
+        write_dist(
+            self.dist,
+            wheel_extra={"jevlin/rl/__init__.py": "x = 1\n", "jevlin/rl/budget.py": "y = 2\n"},
+            sdist_extra={f"{top}/src/jevlin/rl/__init__.py": "x = 1\n", f"{top}/src/jevlin/rl/budget.py": "y = 2\n"},
+            sdist_dirs=(top, f"{top}/src", f"{top}/src/jevlin", f"{top}/src/jevlin/rl", f"{top}/src/jevlin.egg-info"),
+        )
+        lines = run(self.dist)
+        self.assertIn("jevlin/rl/budget.py", lines)
+        self.assertIn(f"{top}/src/jevlin/rl/budget.py", lines)
+        for where, extra in (
+            ("wheel", {"jevlin/other/x.py": "x"}),
+            ("wheel", {"jevlin/rl/deeper/x.py": "x"}),
+            ("sdist", {f"{top}/src/jevlin/other/x.py": "x"}),
+        ):
+            with self.subTest(where=where, extra=list(extra)):
+                with tempfile.TemporaryDirectory() as d:
+                    directory = pathlib.Path(d)
+                    if where == "wheel":
+                        write_dist(directory, wheel_extra=extra)
+                    else:
+                        write_dist(directory, sdist_extra=extra)
+                    with self.assertRaises(check_dist.CheckError) as cm:
+                        run(directory)
+                    self.assertIn("not on the allowed list", str(cm.exception))
+
     def test_a_version_mismatch_fails(self) -> None:
         write_dist(self.dist)
         with self.assertRaises(check_dist.CheckError):
