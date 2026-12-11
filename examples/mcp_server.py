@@ -7,12 +7,14 @@
 The tool list comes from `AsyncToolSet.definitions("mcp")` and every call goes through `AsyncToolSet.call`. The
 cutoff is set by whoever starts the server: `--as-of`, or the `JEVLIN_AS_OF` variable. No tool has a date argument.
 Keys: `JEVLIN_API_KEY`, or `JEVLIN_KEY_FILE` (a path); neither is printed. One tool set serves the whole process,
-so its search and read budgets cover every client call until the server exits.
+so its search and read budgets cover every client call until the server exits. If the tool layer raises, the server
+exits with code 2 and prints only the exception's type to stderr.
 
     python mcp_server.py --as-of 2026-03-01T00:00:00Z
 """
 import argparse
 import os
+import sys
 
 import anyio
 from jevlin import AsyncClient, KeySource
@@ -32,8 +34,14 @@ def build_server(tools: AsyncToolSet) -> Server:
         return ListToolsResult(tools=listed)
 
     async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
-        # an unknown name, a wrong argument or a spent budget comes back as the tool's own error observation
-        observation = await tools.call(params.name, params.arguments or {})
+        # what the model sent (an unknown name, a wrong argument, a spent budget) comes back as an observation.
+        # What the operator or the service did raises (a cutoff-guard refusal, a refused key): the SDK would send
+        # the exception's text to the client, so stop the server instead, naming only the exception's type.
+        try:
+            observation = await tools.call(params.name, params.arguments or {})
+        except Exception as exc:
+            print(f"jevlin tool stopped: {type(exc).__name__}", file=sys.stderr, flush=True)
+            os._exit(2)
         return CallToolResult(content=[TextContent(type="text", text=observation)])
 
     return Server("jevlin-dated-search", on_list_tools=list_tools, on_call_tool=call_tool)

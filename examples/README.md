@@ -9,6 +9,15 @@ In every example the operator sets the cutoff (a flag or the `JEVLIN_AS_OF` vari
 - **`trl_grpo_tools.py`** (`trl==1.20.0`): the setup for TRL's GRPO trainer with the tools, using `environment_factory` so each rollout has its own tool set and counters. TRL marks that argument experimental. The dataset is eight copies of a placeholder question and the reward is a stub that says where a real one goes: this is the setup only, not a training recipe. It needs a model whose chat template supports tool calling.
 - **`verl/`** (`verl==0.10.0`): `jevlin_tool.py` (two veRL tool classes), `tool_config.yaml` (generated from the tool layer's schemas) and a README with the run flag. It does no reward shaping.
 
+## When the tool layer raises
+
+The tool layer answers what the model sent (a wrong argument, a spent budget, an unknown tool) with an observation. It raises for what the operator or the service did: a cutoff-guard refusal (`SnapshotGuardError`), a refused key, a run budget. That text must never reach the model, and a guard refusal means a page may have been served from after the cutoff.
+
+- `openai_tools.py`: the exception propagates and the script stops.
+- `mcp_server.py`: the server prints the exception's type to stderr and exits with code 2; the client sees the server stop, never the text.
+- `trl_grpo_tools.py`: TRL (1.20.0) would put `str(exception)` into the tool result, so the tool methods catch it, print only the type to stderr and return `{"status": "error", "error": "tool unavailable"}`. After a `SnapshotGuardError` the environment's `guard_stopped` is true; the reward stub returns `None` for such a rollout, and a real reward must discard it.
+- `verl/`: the same fixed JSON text; after a `SnapshotGuardError` the call's metrics hold `jevlin_guard_stop: 1.0`, and rollouts that carry it must be discarded.
+
 ## Other frameworks
 
 There is no code here for these. Each has its own way to call Python tools or to start an MCP server, which we have not verified or tested.

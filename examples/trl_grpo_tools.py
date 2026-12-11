@@ -15,8 +15,9 @@ The cutoff is the operator's: the `JEVLIN_AS_OF` variable, never a tool argument
     JEVLIN_AS_OF=2026-03-01T00:00:00Z python trl_grpo_tools.py
 """
 import os
+import sys
 
-from jevlin import AsyncClient, KeySource
+from jevlin import AsyncClient, KeySource, SnapshotGuardError
 from jevlin.tools import AsyncToolSet
 
 
@@ -28,9 +29,21 @@ class DatedSearch:
         self._client = AsyncClient(key=KeySource.from_file(path)) if path else AsyncClient()
         self._as_of = os.environ["JEVLIN_AS_OF"]  # the operator's cutoff; a missing one stops the run
         self._tools = AsyncToolSet(self._client, as_of=self._as_of)
+        self.guard_stopped = False
 
     def reset(self, **dataset_columns: object) -> None:
         self._tools = AsyncToolSet(self._client, as_of=self._as_of)  # fresh counters for the new rollout
+        self.guard_stopped = False
+
+    async def _call(self, name: str, arguments: dict[str, str]) -> str:
+        # TRL puts str(exception) into the tool result the model reads, so no exception may leave a tool method.
+        try:
+            return await self._tools.call(name, arguments)
+        except Exception as exc:
+            print(f"jevlin tool stopped: {type(exc).__name__}", file=sys.stderr, flush=True)
+            if isinstance(exc, SnapshotGuardError):
+                self.guard_stopped = True  # a possible leak: a real reward must discard this rollout
+            return '{"status": "error", "error": "tool unavailable"}'
 
     async def search(self, query: str) -> str:
         """Search the web for pages published before the run's cutoff.
@@ -41,7 +54,7 @@ class DatedSearch:
         Returns:
             A JSON object with a list of results, each with a ref, title, url, snippet and date.
         """
-        return await self._tools.call("search", {"query": query})
+        return await self._call("search", {"query": query})
 
     async def read(self, url: str) -> str:
         """Read a page that an earlier search returned.
@@ -52,12 +65,14 @@ class DatedSearch:
         Returns:
             A JSON object with the page's title and text.
         """
-        return await self._tools.call("read", {"url": url})
+        return await self._call("read", {"url": url})
 
 
-def reward_stub(completions: list[object], **kwargs: object) -> list[float]:
-    """Placeholder: a real reward scores each completion against the task's answer (a dataset column)."""
-    return [0.0 for _ in completions]
+def reward_stub(completions: list[object], environments: list[DatedSearch], **kwargs: object) -> list[float | None]:
+    """Placeholder: a real reward scores each completion against the task's answer (a dataset column).
+
+    None drops the sample from this reward: keep that for a rollout whose guard stopped it (`guard_stopped`)."""
+    return [None if env.guard_stopped else 0.0 for env in environments]
 
 
 def build_trainer(output_dir: str = "grpo-dated-search"):  # type: ignore[no-untyped-def]

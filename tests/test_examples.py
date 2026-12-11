@@ -81,6 +81,46 @@ def mcp_list_problems(text: str) -> list[str]:
     return problems
 
 
+def call_site_problems(text: str) -> list[str]:
+    """Each `.call(` site is inside a `try` whose handlers use the exception only as `type(exc).__name__`."""
+    tree = ast.parse(text)
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    problems = []
+    sites = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "call"]
+    if not sites:
+        problems.append("no .call( site found")
+    for site in sites:
+        node: ast.AST = site
+        guarded: ast.Try | None = None
+        while node in parents:
+            child, node = node, parents[node]
+            if isinstance(node, ast.Try) and child in node.body:
+                guarded = node
+                break
+        if guarded is None or not any(h.type is not None for h in guarded.handlers):
+            problems.append(f"line {site.lineno}: not inside a try with an except")
+            continue
+        for handler in guarded.handlers:
+            for inner in ast.walk(handler):
+                if isinstance(inner, ast.Name) and inner.id == handler.name:
+                    parent = parents[inner]
+                    grand = parents.get(parent)
+                    is_type_name = (
+                        isinstance(parent, ast.Call)
+                        and isinstance(parent.func, ast.Name)
+                        and parent.func.id == "type"
+                        and isinstance(grand, ast.Attribute)
+                        and grand.attr == "__name__"
+                    )
+                    is_class_test = (  # isinstance(exc, SomeError) reads no text
+                        isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id == "isinstance"
+                    )
+                    ok = is_type_name or is_class_test
+                    if not ok:
+                        problems.append(f"line {inner.lineno}: the exception is used beyond its type name")
+    return problems
+
+
 def load_generator() -> Any:
     spec = importlib.util.spec_from_file_location("gen_tool_config_under_test", EXAMPLES / "verl" / "gen_tool_config.py")
     assert spec is not None and spec.loader is not None
@@ -141,6 +181,25 @@ class ExampleTests(unittest.TestCase):
         self.assertEqual(mcp_list_problems(text), [])
         self.assertNotEqual(mcp_list_problems(text.replace('definitions("mcp")', 'definitions("openai")')), [])
         self.assertNotEqual(mcp_list_problems(text.replace('input_schema=d["inputSchema"]', 'input_schema={"type": "object"}')), [])
+
+    def test_no_exception_text_reaches_the_model(self) -> None:
+        for path in (EXAMPLES / "mcp_server.py", EXAMPLES / "trl_grpo_tools.py", EXAMPLES / "verl" / "jevlin_tool.py"):
+            text = read(path)
+            with self.subTest(path=path.name):
+                self.assertEqual(call_site_problems(text), [])
+                self.assertNotEqual(call_site_problems(text.replace("type(exc).__name__", "str(exc)")), [])
+                self.assertNotEqual(call_site_problems(text.replace("type(exc).__name__", "exc.args")), [])
+        self.assertNotEqual(call_site_problems("async def f(t):\n    return await t.call('a', {})\n"), [])
+
+    def test_the_mcp_handler_stops_the_process(self) -> None:
+        text = read(EXAMPLES / "mcp_server.py")
+        calls = [ast.unparse(n.func) for n in ast.walk(ast.parse(text)) if isinstance(n, ast.Call)]
+        self.assertIn("os._exit", calls)
+        self.assertNotIn("os._exit", [ast.unparse(n.func) for n in ast.walk(ast.parse(text.replace("os._exit(2)", "pass"))) if isinstance(n, ast.Call)])
+
+    def test_a_guard_refusal_marks_the_rollout(self) -> None:
+        self.assertIn("self.guard_stopped = True", read(EXAMPLES / "trl_grpo_tools.py"))
+        self.assertIn('metrics["jevlin_guard_stop"] = 1.0', read(EXAMPLES / "verl" / "jevlin_tool.py"))
 
     def test_the_verl_yaml_is_what_the_generator_writes(self) -> None:
         committed = read(EXAMPLES / "verl" / "tool_config.yaml")

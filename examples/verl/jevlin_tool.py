@@ -17,7 +17,7 @@ import sys
 from collections import OrderedDict
 from typing import Any
 
-from jevlin import AsyncClient, KeySource
+from jevlin import AsyncClient, KeySource, SnapshotGuardError
 from jevlin.tools import AsyncToolSet
 from verl.tools.base_tool import BaseTool
 from verl.tools.schemas import ToolResponse
@@ -52,14 +52,17 @@ class _JevlinTool(BaseTool):
         if not os.environ.get("JEVLIN_AS_OF"):
             raise RuntimeError("set JEVLIN_AS_OF: the operator picks the cutoff")
 
-    async def execute(self, instance_id: str, parameters: dict[str, Any], **kwargs: Any) -> tuple[ToolResponse, float, dict]:
+    async def execute(self, instance_id: str, parameters: dict[str, Any], **kwargs: Any) -> tuple[ToolResponse, float, dict[str, float]]:
         rollout = str(getattr(kwargs.get("agent_data"), "request_id", instance_id))
+        metrics: dict[str, float] = {}
         try:
             text = await _tools_for(rollout).call(self.tool_name, parameters)
         except Exception as exc:  # veRL would pass the exception's text to the model; pass only a fixed line
             print(f"jevlin tool stopped: {type(exc).__name__}", file=sys.stderr)
-            text = "tool unavailable"
-        return ToolResponse(text=text), 0.0, {}
+            text = '{"status": "error", "error": "tool unavailable"}'
+            if isinstance(exc, SnapshotGuardError):
+                metrics["jevlin_guard_stop"] = 1.0  # a possible leak: discard rollouts that carry this metric
+        return ToolResponse(text=text), 0.0, metrics
 
 
 class JevlinSearchTool(_JevlinTool):

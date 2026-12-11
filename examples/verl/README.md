@@ -19,5 +19,5 @@ PYTHONPATH=examples/verl JEVLIN_AS_OF=2026-03-01T00:00:00Z \
 - The key is `JEVLIN_API_KEY`, or `JEVLIN_KEY_FILE`, a path to a key file.
 - veRL reads the property types and names from `tool_schema` and ignores the JSON Schema keywords it has no field for (`minLength`, `additionalProperties`). The tool layer still enforces them.
 - Counters (the search and read budgets) are kept per rollout by veRL's `request_id`, in a table capped at 4096 rollouts.
-- If a tool call raises, the model sees only `tool unavailable`; the exception's class name goes to stderr.
+- If a tool call raises, the model sees only `{"status": "error", "error": "tool unavailable"}`; the exception's class name goes to stderr. After a `SnapshotGuardError` (a possible leak) the call's metrics hold `jevlin_guard_stop: 1.0`: discard rollouts that carry it.
 - Not covered: rewards (every tool call scores 0.0), and any live run.
