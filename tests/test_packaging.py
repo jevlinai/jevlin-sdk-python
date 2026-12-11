@@ -110,7 +110,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_the_manifest_prunes_what_must_not_ship(self) -> None:
         lines = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
-        for line in ("prune tests", "prune .github", "prune scripts", "include LICENSE CHANGELOG.md"):
+        for line in ("prune tests", "prune examples", "prune .github", "prune scripts", "include LICENSE CHANGELOG.md"):
             self.assertIn(line, lines)
         self.assertIn("exclude requirements-*.txt RELEASING.md", lines)
 
