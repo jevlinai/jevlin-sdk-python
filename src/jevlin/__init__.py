@@ -2,6 +2,7 @@
 import logging as _logging
 
 from ._version import __version__
+from .aio import AsyncClient
 from .client import DEFAULT_BASE_URL, Client, Gate, Limiter, Reply
 from .errors import (
     AuthError,
@@ -41,6 +42,7 @@ _logging.getLogger("jevlin").addHandler(_logging.NullHandler())
 
 __all__ = [
     "AsOfCounts",
+    "AsyncClient",
     "AuthError",
     "CallRecord",
     "Candidate",
