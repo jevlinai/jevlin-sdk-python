@@ -344,7 +344,7 @@ class ReinitTests(unittest.TestCase):
     def test_a_reinit_inside_the_gate_does_not_move_the_cutoff(self) -> None:
         guard = DatedGuard(CUTOFF, pinned=True)
         gate = ReinitGate(guard)
-        late = search_body(candidates=[candidate([citation(published="2026-03-03")])])
+        late = search_body(candidates=[candidate([citation(published="2026-03-03")])], source="key")
         client = make_client(FakeTransport(ok(late)), FakeSleep(), pinned_as_of=CUTOFF, gate=gate)
         with self.assertRaises(SnapshotGuardError):
             client.search("q", guard=guard)
