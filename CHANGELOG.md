@@ -2,6 +2,12 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
+## [Unreleased]
+
+### Added
+
+- `MergedPage.found_by`: the engines that found each merged page, each with its rank (`FoundBy`).
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

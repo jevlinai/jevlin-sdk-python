@@ -108,8 +108,44 @@ class Citation:
         )
 
 
+def _rank(v: object) -> int | None:
+    """A 1-based rank or form number: an int of at least 1 (never a bool), else None."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else None
+
+
+@dataclass(frozen=True, slots=True)
+class FoundBy:
+    """One engine's listing of a merged page. `provider` is the engine's name, as on a candidate. `rank` is that
+    engine's own 1-based rank for the page. `form` is which wording of the query listed it: None for the query
+    itself, n for the n-th `search_queries` entry. A malformed rank or form is None."""
+
+    provider: str
+    rank: int | None
+    form: int | None = None
+
+    @classmethod
+    def from_wire(cls, wire: object) -> "FoundBy | None":
+        """None for an entry that is not an object or has no provider name; the merged page skips it."""
+        if not isinstance(wire, dict):
+            return None
+        provider = wire.get("provider")
+        if not isinstance(provider, str) or not provider:
+            return None
+        return cls(provider=provider, rank=_rank(wire.get("rank")), form=_rank(wire.get("form")))
+
+
+def _found_by(v: object) -> tuple[FoundBy, ...]:
+    if not isinstance(v, list):
+        return ()
+    entries = (FoundBy.from_wire(e) for e in v)
+    return tuple(e for e in entries if e is not None)
+
+
 @dataclass(frozen=True, slots=True)
 class MergedPage:
+    """`found_by` is the engines that found the page, in the service's order; one engine may list a page more than
+    once, once for each wording of the query. It is empty when the service sent none."""
+
     url: str
     title: str
     snippet: str
@@ -117,6 +153,7 @@ class MergedPage:
     date_evidence: DateEvidence | None
     canonical_url: str | None
     source_id: str | None
+    found_by: tuple[FoundBy, ...] = ()
 
     @classmethod
     def from_wire(cls, wire: object, *, request_id: str | None = None) -> "MergedPage":
@@ -132,6 +169,7 @@ class MergedPage:
             date_evidence=parse_date_evidence(wire.get("date_evidence"), request_id=request_id),
             canonical_url=_str_or_none(wire.get("canonical_url")),
             source_id=_str_or_none(wire.get("source_id")),
+            found_by=_found_by(wire.get("found_by")),
         )
 
 

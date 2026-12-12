@@ -47,11 +47,12 @@ A `SearchResult`, frozen like every result type here:
 | `as_of` | On a dated search, the cutoff it was served at, as a UTC `datetime`; `None` on a live search. |
 | `filters_applied` | On a dated search, the cutoff check's counts ([Dated search](dated-search.md#date-evidence-and-undated-results)). |
 | `use` | What the service says the answer was served for ([Dated search](dated-search.md#saved-copies-evidence-and-use)). |
-| `raw` | The whole answer as a read-only mapping, for a field this package does not type, such as `decision` or a merged page's `found_by`. |
+| `raw` | The whole answer as a read-only mapping, for a field this package does not type, such as `decision` or a merged page's `votes`. |
 
 - **`Candidate`**: `provider`; `kind`, as the service sends it (`"retrieval"` for ranked results, `"answer"` for prose); `status`, a plain string, `"ok"` or the reason the engine has nothing (treat a value you do not know as nothing usable); `citations`, a tuple of `Citation`; and `answer`, an answer engine's prose or `None`.
 - **`Citation`**: `url`, `title`, `snippet`, `published`, and on a dated search `date_evidence` and `saved_at`.
-- **`MergedPage`**: `url` (the one to cite), `title`, `snippet` (the page's first excerpt), `published`, `date_evidence`, `canonical_url` (the key the page was merged under: never cite it) and `source_id` (what `fetch` reads).
+- **`MergedPage`**: `url` (the one to cite), `title`, `snippet` (the page's first excerpt), `published`, `date_evidence`, `canonical_url` (the key the page was merged under: never cite it), `source_id` (what `fetch` reads) and `found_by` (new in 0.2.2), a tuple of `FoundBy`, one for each engine's listing of the page, in the service's order. `found_by` is empty when the service sent none.
+- **`FoundBy`**: `provider`, the engine's name as on a `Candidate`; `rank`, that engine's own 1-based rank for the page; and `form`, which wording of the query listed it: `None` for the query itself, n for the n-th entry of the HTTP API's `search_queries`, which this client does not send. A rank or form the service sent malformed is `None`, and a listing with no engine name is left out.
 
 A `published` is an aware UTC `datetime` when the service wrote a `YYYY-MM-DD` date (read as 00:00 UTC) or that date with a time and a zone, and `None` otherwise; a `saved_at` is the same, but needs the time. The cutoff check reads more forms than these ([The cutoff check](dated-search.md#the-cutoff-check)). A text field the service left out is `""` for a citation's or a merged page's `title` and `snippet` and for a candidate's `kind` and `status`, and `None` everywhere else.
 
