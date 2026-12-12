@@ -32,7 +32,7 @@ SEARCH_FIELDS = frozenset({"query", "as_of", "undated", "tier", "providers", "ma
 FETCH_FIELDS = frozenset({"pages", "as_of", "max_chars", "offset", "rollout", "use"})
 _ALLOWED = {SEARCH_PATH: SEARCH_FIELDS, FETCH_PATH: FETCH_FIELDS}
 
-# a copy basis that promises a `saved_at`: a page or citation on one of these without it is refused
+# a copy basis that promises a `saved_at`: a page, citation or merged entry on one of these without it is refused
 _PROMISED_BASES = frozenset({"capture", "revision", "filing", "version"})
 
 
@@ -242,7 +242,8 @@ class DatedGuard:
             for entry in merged:
                 self._check_entry(entry, merged=True, drop_undated=drop_undated)
                 if isinstance(entry, dict):
-                    self._check_saved(entry, None, None)
+                    # a merged entry's own basis and precision, as a read page's
+                    self._check_saved(entry, entry.get("saved_basis"), entry.get("saved_precision"))
 
     @staticmethod
     def _providers_within(value: object, allowed: frozenset[str]) -> bool:

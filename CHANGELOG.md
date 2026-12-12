@@ -15,6 +15,7 @@ All notable changes to this package are listed here, in the style of Keep a Chan
 ### Fixed
 
 - A `DatedGuard` can now be copied (`copy.copy`, `copy.deepcopy`) and pickled; it was an `AttributeError` (#8).
+- The cutoff guard now applies a merged entry's own `saved_basis` and `saved_precision`, as it already did for citations and read pages (#10).
 
 ## [0.2.1] - 2026-12-12
 

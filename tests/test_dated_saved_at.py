@@ -1,8 +1,10 @@
-"""A copy saved after the cutoff is refused, for a read page and for a search citation."""
+"""A copy saved after the cutoff is refused, for a read page, a search citation and a merged entry."""
 import unittest
 
 from jevlin import SnapshotGuardError
+from jevlin.tools import ToolSet
 from tests.fakes import FakeSleep, FakeTransport, candidate, citation, fetch_body, make_client, merged_entry, ok, search_body
+from tests.tool_fixtures import async_client, entry, search_reply, sync_client
 
 URL = "https://example.com/a"
 MIDNIGHT = "2026-03-01T00:00:00Z"
@@ -185,6 +187,83 @@ class SavedAtTests(unittest.TestCase):
             merged("2026-03-01T12:00:01Z")
         with self.assertRaises(SnapshotGuardError):
             merged("later")
+
+
+# A merged entry is judged by its own saved_basis and saved_precision (#10), under a noon cutoff on 1 March:
+# (what the entry carries, the refusal, or None when it is accepted)
+LATE = "stopped: a copy was saved after the cutoff"
+NO_SAVED_AT = "stopped: a copy has no saved_at though its basis promises one"
+MERGED_SAVED_ROWS: list[tuple[dict[str, object], str | None]] = [
+    ({"saved_precision": "day", "saved_at": "2026-03-01T00:00:00Z"}, LATE),  # the cutoff's day is not over
+    ({"saved_precision": "day", "saved_at": "2026-02-28T00:00:00Z"}, None),
+    ({"saved_basis": "capture"}, NO_SAVED_AT),
+    ({"saved_basis": "provider_snapshot"}, None),
+    ({"saved_precision": "second", "saved_at": NOON}, None),
+    ({"saved_precision": "second", "saved_at": "2026-03-01T12:00:01Z"}, LATE),
+    ({"saved_precision": "a_precision_not_yet_known", "saved_at": "2026-03-01T00:00:00Z"}, LATE),  # a whole day
+    ({"saved_precision": "a_precision_not_yet_known", "saved_at": "2026-02-28T00:00:00Z"}, None),
+    ({"saved_basis": "capture", "saved_precision": "day", "saved_at": "2026-02-28T23:59:59Z"}, None),
+    # no saved_basis or saved_precision: as before, compared to the second
+    ({}, None),
+    ({"saved_at": "2026-03-01T00:00:00Z"}, None),
+    ({"saved_at": NOON}, None),
+    ({"saved_at": "2026-03-01T12:00:01Z"}, LATE),
+]
+
+
+def merged_search(fields: dict[str, object]) -> None:
+    transport = FakeTransport(ok(search_body(as_of=NOON, merged=[merged_entry() | fields])))
+    make_client(transport, FakeSleep()).search("example query", as_of=NOON, view="merged")
+
+
+class MergedEntrySavedTests(unittest.TestCase):
+    def test_a_merged_entrys_own_basis_and_precision_are_applied(self) -> None:
+        for fields, refusal in MERGED_SAVED_ROWS:
+            with self.subTest(fields=fields):
+                if refusal is None:
+                    merged_search(fields)
+                    continue
+                with self.assertRaises(SnapshotGuardError) as caught:
+                    merged_search(fields)
+                self.assertTrue(str(caught.exception).endswith(refusal), str(caught.exception))
+
+    def test_a_merged_entry_is_judged_by_its_own_fields_not_a_candidates(self) -> None:
+        # a candidate's saved_basis and saved_precision reach its own citations only
+        cand = candidate([]) | {"saved_basis": "capture", "saved_precision": "day"}
+        body = search_body(as_of=NOON, candidates=[cand], merged=[merged_entry() | {"saved_at": NOON}])
+        make_client(FakeTransport(ok(body)), FakeSleep()).search("example query", as_of=NOON, view="merged")
+
+    def test_a_tool_search_stops_at_a_refused_merged_entry(self) -> None:
+        refused: tuple[dict[str, object], ...] = (
+            {"saved_precision": "day", "saved_at": "2026-03-01T00:00:00Z"},
+            {"saved_basis": "capture"},
+        )
+        for fields in refused:
+            with self.subTest(fields=fields):
+                ts = ToolSet(sync_client(FakeTransport(search_reply(NOON, entry() | fields))), as_of=NOON)
+                with self.assertRaises(SnapshotGuardError):
+                    ts.call("search", {"query": "example query"})
+                self.assertEqual(ts.stats().searches, 1)
+        kept: dict[str, object] = entry() | {"saved_basis": "provider_snapshot"}
+        obs = ToolSet(sync_client(FakeTransport(search_reply(NOON, kept))), as_of=NOON).search("example query")
+        results = obs["results"]
+        assert isinstance(results, list)
+        self.assertEqual((obs["status"], len(results)), ("ok", 1))
+
+
+class AsyncMergedEntrySavedTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_async_search_applies_a_merged_entrys_own_precision(self) -> None:
+        on_the_day: dict[str, object] = {"saved_precision": "day", "saved_at": "2026-03-01T00:00:00Z"}
+        refused = FakeTransport(ok(search_body(as_of=NOON, merged=[merged_entry() | on_the_day])))
+        async with async_client(refused) as client:
+            with self.assertRaises(SnapshotGuardError) as caught:
+                await client.search("example query", as_of=NOON, view="merged")
+        self.assertTrue(str(caught.exception).endswith(LATE), str(caught.exception))
+        day_before: dict[str, object] = {"saved_precision": "day", "saved_at": "2026-02-28T00:00:00Z"}
+        accepted = FakeTransport(ok(search_body(as_of=NOON, merged=[merged_entry() | day_before])))
+        async with async_client(accepted) as client:
+            result = await client.search("example query", as_of=NOON, view="merged")
+        self.assertEqual(len(result.merged), 1)
 
 
 if __name__ == "__main__":
