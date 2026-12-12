@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jevlin"
-version = "0.2.0"
+version = "0.2.1"
 description = "Python client for the Jevlin API: search, page reads and dated search with a cutoff guard. Standard library only."
 readme = "README.md"
 license = "Apache-2.0"

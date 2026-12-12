@@ -2,6 +2,14 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
+## [0.2.1] - unreleased
+
+### Fixed
+
+- The cutoff check now reads every timestamp it compares with one strict format, the same on every supported Python version, and refuses anything outside it. On Python 3.14, some unusual timestamp formats were accepted by the cutoff check; they are now refused. If you use Python 3.14, upgrade.
+- A `saved_at` with more than six fraction digits, or with a space instead of `T`, is now refused instead of being read to the microsecond (#11).
+- A timed `published` value the check cannot read is now left out on every day, not kept on the cutoff day (#12).
+
 ## [0.2.0] - 2026-12-12
 
 ### Run keys and `jevlin.rl`
