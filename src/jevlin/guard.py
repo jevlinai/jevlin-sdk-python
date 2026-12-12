@@ -5,7 +5,7 @@ SnapshotGuardError; the messages are fixed texts and never hold a key, a header,
 """
 import datetime as dt
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import NoReturn
 
 from .errors import SnapshotGuardError
@@ -84,6 +84,15 @@ def _day_read(raw: object) -> tuple[int, int] | None:
     return named, last
 
 
+def _rebuild_guard(
+    as_of: dt.datetime,
+    pinned: bool,
+    allowed_providers: tuple[str, ...] | None,
+    read_providers: tuple[str, ...] | None,
+) -> "DatedGuard":
+    return DatedGuard(as_of, pinned=pinned, allowed_providers=allowed_providers, read_providers=read_providers)
+
+
 class DatedGuard:
     """`as_of` is the cutoff (an aware datetime, or an RFC 3339 string with Z or an offset), held as UTC.
 
@@ -141,6 +150,18 @@ class DatedGuard:
     @property
     def pinned(self) -> bool:
         return self._pinned
+
+    def __copy__(self) -> "DatedGuard":
+        return self  # read-only once built, so a copy may be the same object
+
+    def __deepcopy__(self, memo: dict[int, object]) -> "DatedGuard":
+        return self
+
+    def __reduce__(self) -> tuple[Callable[..., "DatedGuard"], tuple[object, ...]]:
+        # rebuilt through the constructor on loads, so every check in __init__ runs again; the day is derived
+        allowed = None if self._allowed is None else tuple(sorted(self._allowed))
+        read = None if self._read is None else tuple(sorted(self._read))
+        return (_rebuild_guard, (self._cutoff, self._pinned, allowed, read))
 
     def __repr__(self) -> str:
         return f"DatedGuard(as_of={self.cutoff.isoformat()}, pinned={self.pinned})"

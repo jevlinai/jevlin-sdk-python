@@ -12,6 +12,10 @@ All notable changes to this package are listed here, in the style of Keep a Chan
 
 - The README is rewritten as a front page, with guides in `docs/`; the package description, keywords and classifiers on PyPI are updated.
 
+### Fixed
+
+- A `DatedGuard` can now be copied (`copy.copy`, `copy.deepcopy`) and pickled; it was an `AttributeError` (#8).
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed
