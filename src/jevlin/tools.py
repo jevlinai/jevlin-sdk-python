@@ -645,7 +645,8 @@ def _key_copies(text: str, key: str, table: list[int]) -> tuple[list[tuple[int, 
     """The spans (start, end) of the copies of `key` in `text`, overlapping copies joined into one span; and the span
     of the part of a copy that `text` ends inside, when that part holds at least `_CUT_PART_MIN` key characters (else
     None). Each character is read as `_KEY_CHARS` says; a `<redacted>` in `text` is read as other characters. Only
-    the indices of the last `len(key)` key characters are kept, so the memory beside the text is bounded by the key."""
+    the indices of the last `len(key)` key characters are kept, so what the scan keeps is bounded by the key; a text
+    that holds a `<redacted>` is copied once to mask it."""
     masked = text.replace(REDACTED, _REDACTED_MASK)  # as long as `text`, so every index stays
     spans: list[tuple[int, int]] = []
     at: deque[int] = deque(maxlen=len(key))  # the index in `text` of each of the last key characters read

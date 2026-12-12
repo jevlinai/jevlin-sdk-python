@@ -13,6 +13,7 @@ import ssl
 import tempfile
 import time
 import traceback
+import tracemalloc
 import unittest
 import urllib.error
 from collections.abc import Callable, Iterator, Mapping
@@ -765,6 +766,8 @@ class ToolObservationKeyTests(unittest.TestCase):
             ("refused by the guard before sending", [], {"guard": guard_here}, "error", "source excluded"),
             ("excluded after a redirect", [fetch_reply(CUTOFF, page(page_url="https://example.org/b"))],
              {"guard": guard_there}, "error", "source excluded"),
+            ("withheld as published after the cutoff", [fetch_reply(CUTOFF, {**page(), "published": "2026-03-01T13:00:00Z"})],
+             {}, "no_content", None),
         ]
         for copy_name, copy_ in (("upper case", SENTINEL.upper()), ("split by dashes", "-".join(SENTINEL))):
             for name, answers, kwargs, want_status, want_error in rows:
@@ -773,6 +776,17 @@ class ToolObservationKeyTests(unittest.TestCase):
                         self.assertEqual((obs["status"], obs.get("error")), (want_status, want_error))
                         self.assertTrue(obs["url"] == PAGE + "<redacted>", name)
                         self.check_no_copy(name, obs)
+
+    def test_the_scan_keeps_memory_bounded_by_the_key(self) -> None:
+        text = "ab" * 100_000  # key characters that never make a copy: each one is read
+        tracemalloc.start()
+        try:
+            out = tools._redact_key(text, KEY_LETTERS)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertIs(out, text)
+        self.assertLess(peak, 1_000_000)  # one index per character read would be several megabytes
 
     def test_a_read_text_is_cut_to_the_characters_asked_for_before_the_scan(self) -> None:
         real = tools._redact_key
