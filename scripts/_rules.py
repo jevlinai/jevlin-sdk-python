@@ -3,8 +3,9 @@
 Standard library only. A rule reports a class label, never the text that matched.
 
 Internal names are not matched here: they are checked before code is pushed, not in this repository. The classes
-refused here are key shapes, email addresses, local paths, the test sentinel, URLs on hosts that are not allowed,
-and any `jevlinai/` repository path other than this project's own.
+refused here are key shapes, email addresses, local paths, the test sentinel, URLs on hosts that are not allowed
+(the project's own repository, its issue list and its files on `main` excepted), and any `jevlinai/` repository path
+other than this project's own.
 """
 import re
 import urllib.parse
@@ -28,8 +29,27 @@ ALLOWED_URLS = frozenset(
         "https://github.com/jevlinai/jevlin-sdk-python/issues",
     }
 )
+# and a file or folder of the project's own repository on `main`, as the README links the guides (the README ships as
+# the package's long description, so its links are absolute): after one of these prefixes, a path of plain segments
+# (never `.` or `..`) and an optional `#anchor`, with no query and no percent-escape. Another branch or tag, another
+# repository, another owner and another host are refused.
+ALLOWED_URL_PREFIXES = (
+    "https://github.com/jevlinai/jevlin-sdk-python/blob/main/",
+    "https://github.com/jevlinai/jevlin-sdk-python/tree/main/",
+)
+_SEGMENT = r"(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+"
+_PREFIXED = (
+    "(?:"
+    + "|".join(re.escape(p) for p in ALLOWED_URL_PREFIXES)
+    + rf")(?:{_SEGMENT}(?:/{_SEGMENT})*/?)?(?:#[A-Za-z0-9_-]+)?"
+)
+_PREFIXED_URL = re.compile(_PREFIXED)
 _ALLOWED_URL_TEXT = re.compile(
-    "(?:" + "|".join(re.escape(u) for u in sorted(ALLOWED_URLS, key=len, reverse=True)) + r")(?![A-Za-z0-9_/-])"
+    "(?:"
+    + "|".join(re.escape(u) for u in sorted(ALLOWED_URLS, key=len, reverse=True))
+    + r")(?![A-Za-z0-9_/-])|"
+    + _PREFIXED
+    + r"(?![A-Za-z0-9_/-])"
 )
 
 # an email address may ship only on one of these domains (empty: none; add a company domain here later)
@@ -80,7 +100,7 @@ def url_class(text: str) -> str | None:
             if "@" in parts.netloc:
                 return "URL with userinfo"
             trimmed = candidate.rstrip(_TRAILING_PUNCTUATION)
-            if trimmed.rstrip("/") in ALLOWED_URLS:
+            if trimmed.rstrip("/") in ALLOWED_URLS or _PREFIXED_URL.fullmatch(trimmed):
                 continue
             host = (urllib.parse.urlsplit(trimmed).hostname or "").rstrip(".")
         except ValueError:

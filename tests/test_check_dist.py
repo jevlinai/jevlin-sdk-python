@@ -345,6 +345,40 @@ class CheckDistTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn("refused content", self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": text + "\n"}))
 
+    def test_the_projects_files_on_main_pass_and_another_branch_repository_owner_or_host_is_refused(self) -> None:
+        own = SCHEME + "github.com/jevlinai/jevlin-sdk-python"
+        passing = (
+            f"[Search]({own}/blob/main/docs/search.md) and [Run keys]({own}/blob/main/docs/run-keys.md#limits).\n"
+            f"See {own}/tree/main/examples, or ({own}/tree/main/environments/jevlin_dated_search/).\n"
+        )
+        write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": passing})
+        run(self.dist)
+        refused = {
+            "another repository": SCHEME + "github.com/jevlinai/" + "other-project/blob/main/README.md",
+            "a longer repository name": own + "-x/blob/main/README.md",
+            "a tag": own + "/blob/v0.2.0/README.md",
+            "another branch": own + "/tree/dev/docs",
+            "a branch that starts with main": own + "/blob/mainline/README.md",
+            "a look-alike owner": SCHEME + "github.com/jevlinai-x/jevlin-sdk-python/blob/main/README.md",
+            "another look-alike owner": SCHEME + "github.com/jevlinal/jevlin-sdk-python/blob/main/README.md",
+            "another host": SCHEME + "gitlab.com/jevlinai/jevlin-sdk-python/blob/main/README.md",
+            "a host that starts with github.com": SCHEME + "github.com.example.test/jevlinai/jevlin-sdk-python/blob/main/x",
+            "plain http": "http" + "://github.com/jevlinai/jevlin-sdk-python/blob/main/README.md",
+            "dot segments": own + "/blob/main/../../../../other-project",
+            "a dot segment": own + "/blob/main/./README.md",
+            "a percent-escape": own + "/blob/main/docs/%2e%2e/README.md",
+            "an empty segment": own + "/blob/main//README.md",
+            "a query": own + "/blob/main/README.md?plain=1",
+        }
+        for label, url in refused.items():
+            with self.subTest(label=label):
+                self.assertIn("refused content", self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": f"[x]({url})\n"}))
+                self.assertIsNotNone(rules.ship_class(url))
+        self.assertEqual(
+            rules.url_class(SCHEME + "github.com/jevlinal/jevlin-sdk-python/blob/main/README.md"),
+            "URL on a host that is not allowed",
+        )
+
     def test_a_bare_scheme_and_a_url_in_backticks_pass(self) -> None:
         text = "page.startswith((" + '"' + SCHEME + '", "http' + '://"))\nsee `' + SCHEME + "api.jevlin.ai` or `" + SCHEME + "docs.jevlin.ai`\n"
         write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": text})
