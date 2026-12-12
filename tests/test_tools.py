@@ -329,7 +329,8 @@ class SearchObservationTests(unittest.TestCase):
             request_id=None, as_of=None, candidates=(), merged=result.merged, filters_applied=None, usage=None, raw={}
         )
         cfg = tools._configure(None, CUTOFF, False, None, 5, 3, 10, 6000, None)
-        obs, after, excluded = tools._search_observation(cfg, tools._Admitted("s1", "q"), cut)
+        client = sync_client(FakeTransport())
+        obs, after, excluded = tools._search_observation(cfg, tools._Admitted("s1", "q"), cut, client)
         self.assertEqual(obs, search_error("unreadable response"))
         self.assertEqual((after, excluded), (0, 0))
 

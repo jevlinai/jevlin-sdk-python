@@ -28,14 +28,14 @@ import json
 import re
 import threading
 import urllib.parse
+from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Protocol
 
 from .aio import AsyncClient
-from .client import Client, _valid_page
-from .run_keys import REDACTED
+from .client import MIN_SCRUBBED_KEY_LENGTH, REDACTED, Client, _valid_page
 from .errors import (
     AuthError,
     CallCapReached,
@@ -94,6 +94,25 @@ _TIMED = re.compile(
 _NO_ZONE_WINDOW_US = 12 * 3600 * 1_000_000
 _SAFE = re.compile(r"[^a-z0-9_]")
 _NOT_ALNUM = re.compile(r"[^a-z0-9]")
+# Each character the key scan reads as a key character, and the character it reads: what `_server_word` keeps of it
+# (it lowercases, then keeps ASCII letters and digits). That is an ASCII letter or digit, in lower case, and the two
+# characters outside ASCII whose lower case holds one: KELVIN SIGN as k, LATIN CAPITAL LETTER I WITH DOT ABOVE as i.
+# A test compares this with `_server_word`'s reading for every code point.
+_KEY_CHARS: Mapping[str, str] = MappingProxyType(
+    {
+        **{c: c.lower() for c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"},
+        "\u212a": "k",
+        "\u0130": "i",
+    }
+)
+# A `<redacted>` already in a text, as the key scan reads it: as many characters, none a letter or a digit.
+_REDACTED_MASK = " " * len(REDACTED)
+# A read's text that ends inside a copy of the key loses that last part when it holds this many of the key's first
+# letters and digits or more.
+_CUT_PART_MIN = 4
+# The most times the key scan reads one text, as a copy can surround another: a text in which the last read still
+# finds one becomes `<redacted>` whole.
+_KEY_ROUNDS = 4
 # reasons a read can fail, as the observation's status
 READ_FAILED: Mapping[str, str] = MappingProxyType(
     {"blocked": "blocked", "not_saved_at_as_of": "no_content", "unrendered": "no_content"}
@@ -574,8 +593,10 @@ def _not_available() -> Observation:
     return _error("tool not available")
 
 
-def _source_excluded(url: str) -> Observation:
-    return {"read_id": None, "ref": None, "status": "error", "url": url, "title": None, "text": "", "error": "source excluded"}
+def _source_excluded(url: str, client: Client) -> Observation:
+    """A read the answer-key guard refused or withheld: only the URL asked for, redacted (`_shown`)."""
+    shown = _shown(client, url)
+    return {"read_id": None, "ref": None, "status": "error", "url": shown, "title": None, "text": "", "error": "source excluded"}
 
 
 def _safe(v: object) -> str:
@@ -596,6 +617,115 @@ def _server_word(client: Client, value: str | None) -> str:
     if key and key in _NOT_ALNUM.sub("", value.lower()):
         return "unknown"
     return _safe(value)
+
+
+def _key_letters(client: Client) -> str:
+    """What `_redact_key` looks for: the client's key as `_server_word` reads it, its ASCII letters and digits in
+    order, lowercased. Empty (nothing is looked for) when they number fewer than `MIN_SCRUBBED_KEY_LENGTH`, as the
+    client's own response scrub leaves a short key alone, so that a short test key cannot blank ordinary text."""
+    letters = _NOT_ALNUM.sub("", client._key.reveal().lower())
+    return letters if len(letters) >= MIN_SCRUBBED_KEY_LENGTH else ""
+
+
+def _fallbacks(key: str) -> list[int]:
+    """The Knuth-Morris-Pratt table of `key`: for each prefix, the length of its longest proper prefix that is also
+    its suffix."""
+    table = [0] * len(key)
+    k = 0
+    for i in range(1, len(key)):
+        while k and key[i] != key[k]:
+            k = table[k - 1]
+        if key[i] == key[k]:
+            k += 1
+        table[i] = k
+    return table
+
+
+def _key_copies(text: str, key: str, table: list[int]) -> tuple[list[tuple[int, int]], tuple[int, int] | None]:
+    """The spans (start, end) of the copies of `key` in `text`, overlapping copies joined into one span; and the span
+    of the part of a copy that `text` ends inside, when that part holds at least `_CUT_PART_MIN` key characters (else
+    None). Each character is read as `_KEY_CHARS` says; a `<redacted>` in `text` is read as other characters. Only
+    the indices of the last `len(key)` key characters are kept, so what the scan keeps is bounded by the key; a text
+    that holds a `<redacted>` is copied once to mask it."""
+    masked = text.replace(REDACTED, _REDACTED_MASK)  # as long as `text`, so every index stays
+    spans: list[tuple[int, int]] = []
+    at: deque[int] = deque(maxlen=len(key))  # the index in `text` of each of the last key characters read
+    k = 0  # how many key characters the key characters read so far end with
+    key_char = _KEY_CHARS.get
+    for i, ch in enumerate(masked):
+        c = key_char(ch)
+        if c is None:
+            continue  # anything else may stand between two key characters
+        at.append(i)
+        while k and c != key[k]:
+            k = table[k - 1]
+        if c == key[k]:
+            k += 1
+        if k == len(key):
+            start = at[-k]
+            if spans and start < spans[-1][1]:
+                spans[-1] = (spans[-1][0], i + 1)
+            else:
+                spans.append((start, i + 1))
+            k = table[k - 1]
+    return spans, ((at[-k], at[-1] + 1) if k >= _CUT_PART_MIN else None)
+
+
+def _replaced(text: str, spans: Iterable[tuple[int, int]]) -> str:
+    """`text` with each span (in order, none overlapping) replaced by `<redacted>`."""
+    parts: list[str] = []
+    end = 0
+    for start, stop in spans:
+        parts.extend((text[end:start], REDACTED))
+        end = stop
+    parts.append(text[end:])
+    return "".join(parts)
+
+
+def _redact_key(text: str, key: str, *, cut: bool = False) -> str:
+    """`text` with every copy of the client's key replaced by `<redacted>` (the client's `REDACTED`). `key` is
+    `_key_letters(client)`; when it is empty, `text` is returned as it is.
+
+    A copy is what `_server_word` looks for: a span of `text` that holds the key's ASCII letters and digits in
+    order, in any case, with only other characters between them (none, or any number: punctuation, spaces, line
+    ends, characters outside ASCII). Each character is read as `_server_word` reads it (`_KEY_CHARS`), so a KELVIN
+    SIGN counts as k and a LATIN CAPITAL LETTER I WITH DOT ABOVE as i. A copy starts at its first key character and
+    ends at its last; the characters around it stay. A letter between two key characters breaks a copy, so an HTML
+    tag such as `<b>` there does, while `<!-- -->` does not. Overlapping or repeated copies are all replaced,
+    overlapping ones by one `<redacted>`. A `<redacted>` already in `text` (from the client's response scrub, or
+    from this one) is read as other characters, so a key split around a copy of itself is found too: the text is
+    read again after each replacement, at most `_KEY_ROUNDS` times, and a text in which the last read still finds a
+    copy becomes `<redacted>` whole.
+
+    With `cut` (a read's text, which the service cuts at the length the request asks for), a text that ends inside a
+    copy also loses that last part, from its first key character, when it holds at least `_CUT_PART_MIN` of the
+    key's letters and digits.
+
+    The work is linear in the text's length plus the key's: each read is one Knuth-Morris-Pratt pass that takes each
+    character once. No regular expression is built from the key (the `re` module caches compiled patterns, and the
+    pattern would hold the key).
+
+    Not covered: other look-alike characters outside ASCII, such as fullwidth digits or Cyrillic letters. They count
+    as other characters, so a copy with one in place of a key character is not found."""
+    if not key:
+        return text
+    table = _fallbacks(key)
+    for _ in range(_KEY_ROUNDS):
+        spans, tail = _key_copies(text, key, table)
+        if not spans:
+            return _replaced(text, [tail]) if cut and tail is not None else text
+        text = _replaced(text, spans)
+    return REDACTED
+
+
+def _shown(client: Client, value: str, *, cut: bool = False) -> str:
+    """A server's string as an observation shows it: copies of the client's key redacted (`_redact_key`), then
+    `_text`. The key's letters are held only in the frames of `_redact_key` and the functions it calls, and the scan
+    itself never raises, so an error raised later while an observation is built does not show them in its locals.
+    An exception that arrives from outside while the scan runs (`KeyboardInterrupt`, a timeout raised by a signal
+    handler, `MemoryError`) may show them in the locals of those frames, as the client's own response scrub
+    (`_scrub`) and `_server_word` may show the key."""
+    return _text(_redact_key(value, _key_letters(client), cut=cut))
 
 
 def _text(value: str) -> str:
@@ -647,7 +777,7 @@ def _admit_search(cfg: _Config, counters: _Counters, arguments: object) -> _Admi
     return _Admitted(f"s{counters.searches}", query)
 
 
-def _admit_read(cfg: _Config, counters: _Counters, arguments: object) -> _Admitted | Observation:
+def _admit_read(cfg: _Config, counters: _Counters, arguments: object, client: Client) -> _Admitted | Observation:
     """The budget, then the arguments, then the guard (refused unsent, not counted in reads); an admitted read is
     counted before it is sent."""
     if counters.reads >= cfg.max_reads:
@@ -657,7 +787,7 @@ def _admit_read(cfg: _Config, counters: _Counters, arguments: object) -> _Admitt
         return _error(_INVALID_URL)
     if cfg.guard is not None and cfg.guard.excludes(url):
         counters.refused_answer_key += 1
-        return _source_excluded(url)
+        return _source_excluded(url, client)
     counters.reads += 1
     return _Admitted(f"p{counters.reads}", url)
 
@@ -676,9 +806,13 @@ def _guard_drops(guard: AnswerKeyGuard, page: MergedPage) -> bool:
     return guard.excludes(page.url) or (page.canonical_url is not None and guard.excludes(page.canonical_url))
 
 
-def _search_observation(cfg: _Config, admitted: _Admitted, result: SearchResult) -> tuple[Observation, int, int]:
+def _search_observation(
+    cfg: _Config, admitted: _Admitted, result: SearchResult, client: Client
+) -> tuple[Observation, int, int]:
     """(the observation, results dropped for their time, results dropped by the guard). The time filter reads each
-    merged entry's raw `published` text, at the same index as the typed page."""
+    merged entry's raw `published` text, at the same index as the typed page. A result's title, URL and snippet
+    are shown with copies of the client's key redacted (`_shown`); `max_results` keeps whole results, so the cut
+    splits no text."""
     obs = _search_base(admitted)
     raw = result.raw.get("merged")
     wires: object = [] if raw is None else raw
@@ -699,9 +833,9 @@ def _search_observation(cfg: _Config, admitted: _Admitted, result: SearchResult)
     results: list[Observation] = [
         {
             "ref": f"{sid}.r{k}",
-            "title": _text(p.title),
-            "url": _text(p.url),
-            "snippet": _text(p.snippet),
+            "title": _shown(client, p.title),
+            "url": _shown(client, p.url),
+            "snippet": _shown(client, p.snippet),
             "date": _day(p.published),
         }
         for k, p in enumerate(kept[: cfg.max_results], 1)
@@ -711,12 +845,15 @@ def _search_observation(cfg: _Config, admitted: _Admitted, result: SearchResult)
     return obs, after, excluded
 
 
-def _read_base(admitted: _Admitted) -> Observation:
-    return {"read_id": admitted.ident, "ref": admitted.ident, "status": "error", "url": admitted.value, "title": None, "text": ""}
+def _read_base(admitted: _Admitted, client: Client) -> Observation:
+    """A read's observation before its page: the URL asked for, which every read observation repeats, redacted
+    (`_shown`)."""
+    url = _shown(client, admitted.value)
+    return {"read_id": admitted.ident, "ref": admitted.ident, "status": "error", "url": url, "title": None, "text": ""}
 
 
-def _read_failed(admitted: _Admitted, text: str) -> Observation:
-    obs = _read_base(admitted)
+def _read_failed(admitted: _Admitted, text: str, client: Client) -> Observation:
+    obs = _read_base(admitted, client)
     obs["error"] = text
     return obs
 
@@ -727,8 +864,14 @@ def _read_observation(
     """(the observation, pages withheld for their time, pages withheld by the guard). A dated read withholds a page
     published after the cutoff instant (`after_cutoff`, on the raw page's `published`) as `no_content`, as a page
     not saved at the cutoff is. With a guard, a page whose returned `url` it excludes is withheld as "source
-    excluded", showing only the URL asked for. The read was sent, so it stays counted."""
-    obs = _read_base(admitted)
+    excluded", showing only the URL asked for. The read was sent, so it stays counted.
+
+    Copies of the client's key are redacted (`_shown`) in the title, in the URL asked for (`_read_base`,
+    `_source_excluded`) and in the text. The text is redacted before it is cut to `read_chars`, so a copy across
+    that cut is found whole. Its end counts as a cut (`_redact_key` with `cut`), since the service cuts a page at
+    the characters the request asks for (`fetch_chars`); a longer text is first cut there, which also bounds the
+    work."""
+    obs = _read_base(admitted, client)
     wires = result.raw.get("pages")
     if len(result.pages) != 1 or not isinstance(wires, list) or len(wires) != 1 or not isinstance(wires[0], dict):
         obs["error"] = "unreadable response"
@@ -739,14 +882,14 @@ def _read_observation(
         return obs, 1, 0
     guard = cfg.guard
     if guard is not None and any(u is not None and guard.excludes(u) for u in (page.url, wire.get("url"))):
-        return _source_excluded(admitted.value), 0, 1  # a redirect or shortener led to an answer source
+        return _source_excluded(admitted.value, client), 0, 1  # a redirect or shortener led to an answer source
     status = page.status
     if status == "ok":
         text = page.text if page.text is not None else ""
-        obs["title"] = None if page.title is None else _text(page.title)
+        obs["title"] = None if page.title is None else _shown(client, page.title)
         if text.strip():
             obs["status"] = "ok"
-            obs["text"] = _text(text[: cfg.read_chars])
+            obs["text"] = _shown(client, text[: cfg.fetch_chars()], cut=True)[: cfg.read_chars]
         else:
             obs["status"] = "no_content"
     elif status == "failed" and page.reason is not None and page.reason in READ_FAILED:
@@ -848,7 +991,7 @@ class ToolSet:
             if text is None:
                 raise
             return _search_failed(admitted, text)
-        obs, after, excluded = _search_observation(cfg, admitted, result)
+        obs, after, excluded = _search_observation(cfg, admitted, result, self._client)
         with self._lock:
             _count_drops(self._counters, after, excluded)
         return obs
@@ -856,7 +999,7 @@ class ToolSet:
     def _read(self, arguments: object) -> Observation:
         cfg = self._cfg
         with self._lock:
-            admitted = _admit_read(cfg, self._counters, arguments)
+            admitted = _admit_read(cfg, self._counters, arguments, self._client)
         if not isinstance(admitted, _Admitted):
             return admitted
         try:
@@ -867,7 +1010,7 @@ class ToolSet:
             text = _observed_error(exc)
             if text is None:
                 raise
-            return _read_failed(admitted, text)
+            return _read_failed(admitted, text, self._client)
         obs, after, excluded = _read_observation(cfg, admitted, result, self._client)
         with self._lock:
             _count_drops(self._counters, after, excluded)
@@ -944,14 +1087,14 @@ class AsyncToolSet:
             if text is None:
                 raise
             return _search_failed(admitted, text)
-        obs, after, excluded = _search_observation(cfg, admitted, result)
+        obs, after, excluded = _search_observation(cfg, admitted, result, self._client._client)
         _count_drops(self._counters, after, excluded)  # no await since the result: nothing else runs in between
         return obs
 
     async def _read(self, arguments: object) -> Observation:
         cfg = self._cfg
         async with self._lock:
-            admitted = _admit_read(cfg, self._counters, arguments)
+            admitted = _admit_read(cfg, self._counters, arguments, self._client._client)
         if not isinstance(admitted, _Admitted):
             return admitted
         try:
@@ -962,7 +1105,7 @@ class AsyncToolSet:
             text = _observed_error(exc)
             if text is None:
                 raise
-            return _read_failed(admitted, text)
+            return _read_failed(admitted, text, self._client._client)
         obs, after, excluded = _read_observation(cfg, admitted, result, self._client._client)
         _count_drops(self._counters, after, excluded)  # no await since the result: nothing else runs in between
         return obs

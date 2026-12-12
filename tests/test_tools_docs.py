@@ -8,6 +8,7 @@ import jevlin.aio as aio
 import jevlin.timeutil as timeutil
 import jevlin.tools as tools
 from jevlin import AsyncClient
+from jevlin.client import MIN_SCRUBBED_KEY_LENGTH
 from jevlin.tools import DEFAULT_ANSWER_KEY_RULES, ToolSet
 
 DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
@@ -51,6 +52,17 @@ class ToolDocsTests(unittest.TestCase):
         m = re.search(r"appear only as `\[a-z0-9_\]`, at most (\d+) characters", TOOLS)
         assert m is not None
         self.assertEqual(len(tools._safe("x" * 100)), int(m.group(1)))
+
+    def test_the_key_redaction_numbers(self) -> None:
+        m = re.search(r"for a key with at least (\d+) ASCII letters and digits", TOOLS)
+        assert m is not None
+        self.assertEqual(int(m.group(1)), MIN_SCRUBBED_KEY_LENGTH)
+        m = re.search(r"at most (\d+) times, and becomes `<redacted>` whole when the last of those reads still finds", TOOLS)
+        assert m is not None
+        self.assertEqual(int(m.group(1)), tools._KEY_ROUNDS)
+        m = re.search(r"that part is replaced too once it holds (\d+) or more of the key's letters and digits", TOOLS)
+        assert m is not None
+        self.assertEqual(int(m.group(1)), tools._CUT_PART_MIN)
 
     def test_the_cutoff_and_guard_numbers(self) -> None:
         m = re.search(r"A time with more than (\d+) fraction digits is cut to (\d+), .*? dropped from (\d+) microseconds before T", TOOLS)
