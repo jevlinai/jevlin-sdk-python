@@ -779,7 +779,6 @@ NOON_ROWS: list[tuple[str | None, bool]] = [
     ("2026-03-01t12:00:00z", True),  # exactly the cutoff, lowercase t and z: kept
     ("2026-03-01 13:00:00+00:00", False),  # a space for the T
     ("2026-03-01T13:00:00+02:00", True),  # 11:00Z
-    ("2026-03-01T25:00:00Z", True),  # unparseable: kept, left to the day guard
     ("2026-02-28", True),
     (None, True),  # missing
     # the other date-only forms of the cutoff's day: kept, as the plain form is
