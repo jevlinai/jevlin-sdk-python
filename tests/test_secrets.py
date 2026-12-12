@@ -66,7 +66,7 @@ from tests.fakes import (
     wire,
 )
 from jevlin.client import MIN_SCRUBBED_KEY_LENGTH
-from jevlin.tools import AsyncToolSet, ToolSet
+from jevlin.tools import AnswerKeyGuard, AsyncToolSet, ToolSet
 from tests.tool_fixtures import entry, fetch_reply, page, search_reply
 
 class RedactionTests(unittest.TestCase):
@@ -566,6 +566,16 @@ def tool_observations(
     yield "AsyncToolSet", searched, read
 
 
+def read_by_both(
+    answers: list[HttpResponse], read_url: str, **kwargs: Any
+) -> Iterator[tuple[str, Mapping[str, object]]]:
+    """One read of `read_url`, answered with `answers`, by a `ToolSet` and by an `AsyncToolSet`."""
+    sync = ToolSet(make_client(FakeTransport(*answers)), as_of=CUTOFF, **kwargs)
+    yield "ToolSet", sync.read(read_url)
+    client = AsyncClient(BASE_URL, Secret(SENTINEL), transport=FakeTransport(*answers), sleep=FakeSleep())
+    yield "AsyncToolSet", asyncio.run(AsyncToolSet(client, as_of=CUTOFF, **kwargs).read(read_url))
+
+
 def read_text(fetched: dict[str, object], read_url: str = A, key: str = SENTINEL, **kwargs: Any) -> str:
     """The text of one `ToolSet` read answered with `fetched`."""
     transport = FakeTransport(fetch_reply(CUTOFF, fetched))
@@ -741,6 +751,66 @@ class ToolObservationKeyTests(unittest.TestCase):
                 text = rendered_with_locals(exc)
                 self.assertIn("self = ToolSet(", text)  # the locals really were rendered
                 self.assertFalse(has_part(text) or KEY_LETTERS in letters(text), name)
+
+    def test_every_read_observation_shows_the_url_asked_for_redacted(self) -> None:
+        guard_here = AnswerKeyGuard(rules=[("example.com", "")])  # the URL asked for: refused before it is sent
+        guard_there = AnswerKeyGuard(rules=[("example.org", "")])  # the page the read led to: withheld
+        rows: list[tuple[str, list[HttpResponse], dict[str, Any], str, str | None]] = [
+            ("ok", [fetch_reply(CUTOFF, page())], {}, "ok", None),
+            ("failed", [fetch_reply(CUTOFF, page(status="failed", content=None, reason="Some-Reason"))], {}, "error",
+             "read failed: somereason"),
+            ("transport error", [no_response(), no_response()], {}, "error", "transport error"),
+            ("refused", [status(400)], {}, "error", "http 400"),
+            ("unreadable", [fetch_reply(CUTOFF, page(), page())], {}, "error", "unreadable response"),
+            ("refused by the guard before sending", [], {"guard": guard_here}, "error", "source excluded"),
+            ("excluded after a redirect", [fetch_reply(CUTOFF, page(page_url="https://example.org/b"))],
+             {"guard": guard_there}, "error", "source excluded"),
+        ]
+        for copy_name, copy_ in (("upper case", SENTINEL.upper()), ("split by dashes", "-".join(SENTINEL))):
+            for name, answers, kwargs, want_status, want_error in rows:
+                for which, obs in read_by_both(answers, PAGE + copy_, **kwargs):
+                    with self.subTest(copy=copy_name, read=name, tools=which):
+                        self.assertEqual((obs["status"], obs.get("error")), (want_status, want_error))
+                        self.assertTrue(obs["url"] == PAGE + "<redacted>", name)
+                        self.check_no_copy(name, obs)
+
+    def test_a_read_text_is_cut_to_the_characters_asked_for_before_the_scan(self) -> None:
+        real = tools._redact_key
+        for read_chars, asked in ((10, 1000), (1000, 1000), (1500, 1500)):
+            seen: list[int] = []
+
+            def spy(text: str, key: str, *, cut: bool = False) -> str:
+                seen.append(len(text))  # the length only: never the text or the key
+                return real(text, key, cut=cut)
+
+            content = "x" * (asked + 500) + SENTINEL.upper()
+            with self.subTest(read_chars=read_chars), mock.patch.object(tools, "_redact_key", spy):
+                text = read_text(page(content=content), read_chars=read_chars)
+                self.assertIn(asked, seen)  # the text, cut to what was asked for
+                self.assertEqual(max(seen), asked)
+                self.assertTrue(text == "x" * read_chars, f"{read_chars}")
+
+    def test_every_character_is_read_as_the_failure_reason_check_reads_it(self) -> None:
+        # `_server_word` lowercases its text, then keeps ASCII letters and digits. Lowercasing a text differs from
+        # lowercasing each character only for a final sigma, whose two forms are both outside ASCII.
+        differ = [
+            cp
+            for cp in range(0x110000)
+            if tools._NOT_ALNUM.sub("", chr(cp).lower()) != tools._KEY_CHARS.get(chr(cp), "")
+        ]
+        self.assertEqual(differ, [])
+        self.assertEqual(sorted(c for c in tools._KEY_CHARS if not c.isascii()), ["\u0130", "\u212a"])
+        # so a copy written with either is a copy for both
+        client = make_client(FakeTransport())
+        for name, copy_ in (
+            ("KELVIN SIGN", SENTINEL.replace("K", "\u212a")),
+            ("LATIN CAPITAL LETTER I WITH DOT ABOVE", SENTINEL.upper().replace("I", "\u0130")),
+        ):
+            self.assertEqual(tools._server_word(client, "x " + copy_), "unknown")
+            for which, searched, read in tool_observations([search_hit(copy_)], read_page(copy_), A):
+                with self.subTest(copy=name, tools=which):
+                    self.check_fields(name, only_result(searched), search_fields("<redacted>"))
+                    self.check_fields(name, read, read_fields("<redacted>", A))
 
     def test_an_adversarial_text_of_read_chars_takes_well_under_a_second(self) -> None:
         size = tools._READ_CHARS_LIMIT
