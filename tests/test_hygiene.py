@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import io
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -47,33 +48,14 @@ class RuleRowTests(unittest.TestCase):
         with mock.patch.object(rules, "ALLOWED_EMAIL_DOMAINS", frozenset({"mail-example.test"})):
             self.assertEqual(classes(address), [])
 
-    def test_the_shipped_hash_set_has_six_entries(self) -> None:
-        self.assertEqual(len(rules.NAME_HASHES), 6)
-        for h in rules.NAME_HASHES:
-            self.assertRegex(h, r"^[0-9a-f]{64}$")
+    def test_the_hashed_name_class_is_gone(self) -> None:
+        for attr in ("NAME_HASHES", "name_hash", "hashed_name_hit", "normal_form"):
+            self.assertFalse(hasattr(rules, attr), attr)
+        for path in sorted((ROOT / "scripts").glob("*.py")):
+            self.assertIsNone(re.search(r"[0-9a-fA-F]{64}", path.read_text(encoding="utf-8")), path.name)
 
-    def test_hashed_names_match_in_every_spelling_and_embedding(self) -> None:
-        with mock.patch.object(rules, "NAME_HASHES", frozenset({rules.name_hash(INVENTED)})):
-            for line in (
-                "internal-example.test",
-                "INTERNAL-EXAMPLE.TEST",
-                "internal_example_test",
-                "Internal Example Test",
-                "internal.example.test",
-                "api.internal-example.test:8443/x",
-                "/srv/internal_example_test/data",
-                "edge-api.internal-example.test",
-            ):
-                with self.subTest(line=line):
-                    self.assertEqual(classes(line), ["internal name"])
-            for line in ("internal example", "example test", "internalexample.test", "an internal test of the example"):
-                with self.subTest(line=line):
-                    self.assertEqual(classes(line), [])
-
-    def test_the_name_hash_is_over_the_space_joined_normal_form(self) -> None:
-        self.assertEqual(rules.normal_form("Internal-Example_Test"), "internal example test")
-        self.assertEqual(rules.name_hash("A.B-c"), rules.name_hash("a b c"))
-        self.assertNotEqual(rules.name_hash("a b"), rules.name_hash("ab"))
+    def test_the_jevlinai_path_check_still_refuses_in_ship_class(self) -> None:
+        self.assertEqual(rules.ship_class("jevlinai/" + "other-project"), "internal name")
 
 
 class ScanTests(unittest.TestCase):
@@ -95,11 +77,10 @@ class ScanTests(unittest.TestCase):
             findings: list[str] = hygiene.scan(root, [name])
         self.assertEqual(findings, ["<file #1>: file name: key shape"])
 
-    def test_the_hash_helper_prints_the_hash_of_the_normal_form(self) -> None:
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(hygiene.main(["x", "--hash", INVENTED]), 0)
-        self.assertEqual(out.getvalue().strip(), rules.name_hash(INVENTED))
+    def test_the_hash_mode_is_unknown_usage(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertNotEqual(hygiene.main(["x", "--hash", INVENTED]), 0)
 
 
 class TreeTests(unittest.TestCase):

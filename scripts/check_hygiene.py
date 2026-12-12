@@ -1,14 +1,11 @@
 """Refuse what an outside reader of this repository must not find in a committed file.
 
 Standard library only. Usage: python scripts/check_hygiene.py [ROOT]
-       python scripts/check_hygiene.py --hash NAME
 
-It reads every file from `git ls-files` and prints `file:line: class` for each line that holds an internal host
-or repository name (matched by hash, see _rules.py), a local path, an email address (except a GitHub `noreply` one in a workflow file) or a key
-shape. It never prints the match. A binary file fails the check.
-
-`--hash NAME` prints the hash to add to `NAME_HASHES` in _rules.py. Pass a name on the command line only on your
-own machine, and never commit it.
+It reads every file from `git ls-files` and prints `file:line: class` for each line that holds a `jevlinai/` path
+(other than this project's own), a local path, an email address (except a GitHub `noreply` one in a workflow file)
+or a key shape. It never prints the match. A binary file fails the check. Internal names are checked before code is
+pushed, not in this repository.
 """
 import pathlib
 import subprocess
@@ -50,9 +47,9 @@ def scan(root: pathlib.Path, names: list[str]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) == 3 and argv[1] == "--hash":
-        print(_rules.name_hash(argv[2]))
-        return 0
+    if len(argv) > 2:
+        print("usage: check_hygiene.py [ROOT]", file=sys.stderr)
+        return 2
     root = pathlib.Path(argv[1]) if len(argv) == 2 else ROOT
     findings = scan(root, tracked_files(root))
     for line in findings:
