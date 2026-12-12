@@ -60,14 +60,15 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026-03-01T13:00Z", LEFT_OUT),
     ("20260301T13:00Z", LEFT_OUT),
     ("2026/03/01T13:00Z", LEFT_OUT),
-    ("2026-W09-7T13:00Z", STOPPED),  # its start also reads as week 9 followed by text: the next day for the guard
-    ("2026W097T13:00Z", STOPPED),
+    ("2026-W09-7T13:00Z", LEFT_OUT),  # a week date, never week 9 followed by text
+    ("2026W097T13:00Z", LEFT_OUT),
     ("2026-W09T13:00Z", LEFT_OUT),
     ("2026W09T13:00Z", LEFT_OUT),
     ("2026-060T13:00Z", LEFT_OUT),
     # a later day in a basic or week form
     ("20260302T100000Z", STOPPED),
     ("2026W101T13:00Z", STOPPED),
+    ("2026-W10-1T13:00:00Z", STOPPED),
     ("20260302 (updated)", STOPPED_TEXT),
     # timed values the grammar reads: strictly after the cutoff instant is left out
     ("2026-03-01T12:00:00Z", KEPT),  # an equal instant
@@ -125,7 +126,7 @@ MIDNIGHT_TABLE: list[tuple[str | None, str]] = [
     ("2026-02-28T24:00:00Z", LEFT_OUT),
     ("2026-02-28T23:59:60Z", LEFT_OUT),
     ("2026-02-28T\U0001ccf2\U0001ccf0:00:00-05:00", LEFT_OUT),  # digits added in Unicode 16
-    ("2026W097T01:00Z", STOPPED),  # also read as week 9 followed by text: the next day
+    ("2026W097T01:00Z", LEFT_OUT),
     ("2026-02-28_20:00:00-05:00", LEFT_OUT),
     # date-only in the week forms: the cutoff's day is left out at a midnight cutoff
     ("2026W097", LEFT_OUT),
@@ -190,6 +191,16 @@ class FilterTableTests(unittest.TestCase):
         self.assertEqual(_search(MIDNIGHT, "2026-03-01")[0]["status"], "no_results")
         self.assertEqual(_read(NOON, "2026-03-01")[0]["status"], "ok")
         self.assertEqual(_read(MIDNIGHT, "2026-03-01")[0]["status"], "no_content")
+
+    def test_a_week_date_with_a_time_is_read_on_its_own_day(self) -> None:
+        # Monday 2 March: the guard accepts it at a 7 March cutoff (week 10 ends on 8 March), and the filter, which
+        # reads times only in YYYY-MM-DD, leaves the page out
+        cutoff, at = "2026-03-07T12:00:00Z", dt.datetime(2026, 3, 7, 12, tzinfo=UTC)
+        self.check(cutoff, at, [("2026-W10-1T13:00:00Z", LEFT_OUT), ("2026W101T13:00Z", LEFT_OUT)])
+        for published in ("2026-W10-1T13:00:00Z", "2026W101T13:00Z"):
+            with self.subTest(published=published):
+                _guarded_search(cutoff, published)
+                _guarded_read(cutoff, published)
 
     def test_a_value_with_no_zone_within_12_hours_before_the_cutoff_is_left_out(self) -> None:
         # read as UTC, it may still have been written west of UTC: 12 hours before is left out, 12 h 1 s is kept
@@ -274,11 +285,18 @@ DAY_TABLE: list[tuple[object, int | None, int | None]] = [
     ("2026-W09T13:00Z", _day(2026, 3, 1), _day(2026, 3, 1)),
     # a week date, then a time: never its written day when its UTC day is later
     ("2026-W09-7T23:00:00-05:00", _day(2026, 3, 1), _day(2026, 3, 2)),
-    # where a week alone and the same week with a day both start the text, the later answer counts
-    ("2026W097T01:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026W101T13:00Z", _day(2026, 3, 8), _day(2026, 3, 9)),
-    ("2026-W10-1T10:00Z", _day(2026, 3, 8), _day(2026, 3, 9)),
-    ("2026-W101", _day(2026, 3, 8), _day(2026, 3, 9)),
+    # a week day after the week makes a week date, never a week followed by text
+    ("2026W097T01:00Z", _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026W101T13:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-W10-1T10:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-W10-1T13:00:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-W10-1 (updated)", _day(2026, 3, 2), _day(2026, 3, 3)),
+    ("2026-W10-1x", _day(2026, 3, 2), _day(2026, 3, 3)),
+    # a week alone, then text: its last day, then the next
+    ("2026-W10 (updated)", _day(2026, 3, 8), _day(2026, 3, 9)),
+    ("2026-W10-x", _day(2026, 3, 8), _day(2026, 3, 9)),
+    ("2026W10x", _day(2026, 3, 8), _day(2026, 3, 9)),
+    ("2026-W101", _day(2026, 3, 8), _day(2026, 3, 9)),  # no hyphen before the day: not a week date
     # no date at the start
     ("2026-02-30T10:00:00Z", None, None),
     ("\u0662\u0660\u0662\u0666-\u0660\u0663-\u0660\u0662", None, None),

@@ -65,7 +65,7 @@ def _day_read(raw: object) -> tuple[int, int] | None:
     - any other text: each date form that starts it (`timeutil.dates_at_start`) is one reading, with its day D. The
       reading gives D when the rest of the text is a time on that day (`_TIME_ON_THE_DAY`), and D + 1 otherwise: a
       time before 24:00 in any zone, west of UTC included, is on D + 1 at the latest. When two forms both start the
-      text (a week alone, and the same week with a day), the later answer counts."""
+      text, the day it names is that of the longest one, and the last UTC day is the latest any reading gives."""
     if not isinstance(raw, str):
         return None
     text = raw.strip()
@@ -76,13 +76,12 @@ def _day_read(raw: object) -> tuple[int, int] | None:
     if stamp is not None:
         last = stamp.instant() + (OVER_PRECISE_US if stamp.over_precise else 0)
         return stamp.date.toordinal(), last // US_PER_DAY + 1
-    readings = [
-        (start.toordinal(), start.toordinal() + (0 if _TIME_ON_THE_DAY.fullmatch(text, end) else 1))
-        for start, end in dates_at_start(text)
-    ]
-    if not readings:
+    found = dates_at_start(text)
+    if not found:
         return None
-    return max(named for named, _ in readings), max(last for _, last in readings)
+    named = max(found, key=lambda reading: reading[1])[0].toordinal()
+    last = max(start.toordinal() + (0 if _TIME_ON_THE_DAY.fullmatch(text, end) else 1) for start, end in found)
+    return named, last
 
 
 class DatedGuard:

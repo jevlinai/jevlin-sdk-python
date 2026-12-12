@@ -260,7 +260,9 @@ def parse_saved_at(value: object) -> dt.datetime | None:
 # The date forms the cutoff check reads, each with how its groups name a day:
 # - "ymd": year, month, day (YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD);
 # - "ywd": ISO year, week, weekday (YYYY-Www-D, YYYYWwwD);
-# - "yw": ISO year and week, which stands for the week's last day, its Sunday (YYYY-Www, YYYYWww);
+# - "yw": ISO year and week, which stands for the week's last day, its Sunday (YYYY-Www, YYYYWww). Not where the
+#   week day follows it (a hyphen and a digit after YYYY-Www, a digit after YYYYWww): ISO 8601 reads that digit as
+#   the day, so the value is a week date, never a week followed by other text;
 # - "yd": year and day of the year (YYYY-DDD).
 _DATE_FORMS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})"), "ymd"),
@@ -268,8 +270,8 @@ _DATE_FORMS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"([0-9]{4})([0-9]{2})([0-9]{2})"), "ymd"),
     (re.compile(r"([0-9]{4})-W([0-9]{2})-([0-9])"), "ywd"),
     (re.compile(r"([0-9]{4})W([0-9]{2})([0-9])"), "ywd"),
-    (re.compile(r"([0-9]{4})-W([0-9]{2})"), "yw"),
-    (re.compile(r"([0-9]{4})W([0-9]{2})"), "yw"),
+    (re.compile(r"([0-9]{4})-W([0-9]{2})(?!-[0-9])"), "yw"),
+    (re.compile(r"([0-9]{4})W([0-9]{2})(?![0-9])"), "yw"),
     (re.compile(r"([0-9]{4})-([0-9]{3})"), "yd"),
 )
 
@@ -306,7 +308,7 @@ def date_only(text: str) -> dt.date | None:
 
 def dates_at_start(text: str) -> list[tuple[dt.date, int]]:
     """Every (day, length) where one of the date forms of `date_only`, read by itself, starts `text` and names a day.
-    Two forms can both match (a week with no day, and the same week with one): each gives its own entry. Never
+    Where two forms both match, each gives its own entry; a week alone is not read where its week day follows. Never
     raises."""
     found: list[tuple[dt.date, int]] = []
     for form, kind in _DATE_FORMS:
