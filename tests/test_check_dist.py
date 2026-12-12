@@ -385,6 +385,39 @@ class CheckDistTests(unittest.TestCase):
             "URL on a host that is not allowed",
         )
 
+    def test_the_badges_and_the_pypi_page_pass_and_every_other_such_url_is_refused(self) -> None:
+        badge = SCHEME + "img.shields.io/"
+        pypi = SCHEME + "pypi.org/project/jevlin"
+        passing = (
+            f'<a href="{pypi}/"><img src="{badge}pypi/v/jevlin?label=pypi&color=3775a9" alt="PyPI"></a>\n'
+            f'<img src="{badge}github/actions/workflow/status/jevlinai/jevlin-sdk-python/ci.yml?branch=main&label=ci">\n'
+            f'<img src="{badge}badge/license-Apache--2.0-blue" alt="license"> [PyPI]({pypi})\n'
+        )
+        write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": passing})
+        run(self.dist)
+        refused = {
+            "plain http": "http" + "://pypi.org/project/jevlin/",
+            "another pypi project": SCHEME + "pypi.org/project/jevlin-x/",
+            "a release page on pypi": pypi + "/0.1.0/",
+            "test pypi": SCHEME + "test.pypi.org/project/jevlin/",
+            "a host that starts with pypi.org": SCHEME + "pypi.org.example.test/project/jevlin",
+            "a badge naming another repository": f"{badge}github/v/release/jevlinai/{'other-project'}",
+            "a badge naming a longer repository name": f"{badge}github/v/release/jevlinai/jevlin-sdk-python-x",
+            "a badge that carries another url": f"{badge}endpoint?url=" + SCHEME + "private.invalid/x",
+            "a host that starts with img.shields.io": SCHEME + "img.shields.io.example.test/badge/x-y-blue",
+            "another badge host": SCHEME + "shields.example.test/badge/x-y-blue",
+        }
+        for label, url in refused.items():
+            with self.subTest(label=label):
+                self.assertIn(
+                    "refused content", self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": f'<img src="{url}">\n'})
+                )
+                self.assertIsNotNone(rules.ship_class(url))
+
+    def test_the_readme_passes_the_rules_for_what_ships(self) -> None:
+        lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([n for n, line in enumerate(lines, 1) if rules.ship_class(line)], [])
+
     def test_a_bare_scheme_and_a_url_in_backticks_pass(self) -> None:
         text = "page.startswith((" + '"' + SCHEME + '", "http' + '://"))\nsee `' + SCHEME + "api.jevlin.ai` or `" + SCHEME + "docs.jevlin.ai`\n"
         write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": text})

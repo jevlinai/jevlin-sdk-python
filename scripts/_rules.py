@@ -4,8 +4,8 @@ Standard library only. A rule reports a class label, never the text that matched
 
 Internal names are not matched here: they are checked before code is pushed, not in this repository. The classes
 refused here are key shapes, email addresses, local paths, the test sentinel, URLs on hosts that are not allowed
-(the project's own repository, its issue list and its files on `main` excepted), and any `jevlinai/` repository path
-other than this project's own.
+(the project's own repository, its issue list, its files on `main` and its PyPI page excepted), and any `jevlinai/`
+repository path other than this project's own.
 """
 import re
 import urllib.parse
@@ -20,13 +20,16 @@ ALLOWED_HOSTS = frozenset(
         "example.org",
         "www.apache.org",
         "json-schema.org",
+        "img.shields.io",  # the README's badges; a badge's path may name this repository and no other (below)
     }
 )
-# the only URLs on another host that may ship: the project's own repository and its issue list
+# the only URLs on another host that may ship: the project's own repository and its issue list, and the project's
+# page on PyPI (with or without a trailing `/`)
 ALLOWED_URLS = frozenset(
     {
         "https://github.com/jevlinai/jevlin-sdk-python",
         "https://github.com/jevlinai/jevlin-sdk-python/issues",
+        "https://pypi.org/project/jevlin",
     }
 )
 # and a file or folder of the project's own repository on `main`, as the README links the guides (the README ships as
@@ -44,12 +47,18 @@ _PREFIXED = (
     + rf")(?:{_SEGMENT}(?:/{_SEGMENT})*/?)?(?:#[A-Za-z0-9_-]+)?"
 )
 _PREFIXED_URL = re.compile(_PREFIXED)
+# a badge URL as far as it names no `jevlinai/` repository but this one (a CI badge's path names the repository)
+_OWN_BADGE = (
+    r"https://img\.shields\.io/"
+    r"(?:(?!(?i:jevlinai)/)[^\s'\"`<>()]|(?i:jevlinai)/jevlin-sdk-python(?![A-Za-z0-9._-]))*"
+)
 _ALLOWED_URL_TEXT = re.compile(
     "(?:"
     + "|".join(re.escape(u) for u in sorted(ALLOWED_URLS, key=len, reverse=True))
     + r")(?![A-Za-z0-9_/-])|"
     + _PREFIXED
-    + r"(?![A-Za-z0-9_/-])"
+    + r"(?![A-Za-z0-9_/-])|"
+    + _OWN_BADGE
 )
 
 # an email address may ship only on one of these domains (empty: none; add a company domain here later)
