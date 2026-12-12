@@ -15,7 +15,7 @@ All notable changes to this package are listed here, in the style of Keep a Chan
 ### Fixed
 
 - A `DatedGuard` can now be copied (`copy.copy`, `copy.deepcopy`) and pickled; it was an `AttributeError` (#8).
-- The cutoff guard now applies a merged entry's own `saved_basis` and `saved_precision`, as it already did for citations and read pages (#10).
+- The cutoff guard now applies a merged entry's own `saved_basis` and `saved_precision`, as it already did for citations and read pages, so a merged entry that 0.2.1 returned can now be refused (#10).
 - A merged page dated in a basic or week form (such as `20260227`) was refused when its `date_evidence` was `published_before` or `same_day`, even when the two agreed. It is now judged on the date read: `published_before` needs the latest day the date can be on to be before the cutoff's UTC day, and `same_day` needs the earliest and the latest to be the cutoff's UTC day. Other `published` text that starts with a date is judged the same way.
 
 ## [0.2.1] - 2026-12-12
