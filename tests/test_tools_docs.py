@@ -57,7 +57,7 @@ class ToolDocsTests(unittest.TestCase):
         m = re.search(r"for a key with at least (\d+) ASCII letters and digits", TOOLS)
         assert m is not None
         self.assertEqual(int(m.group(1)), MIN_SCRUBBED_KEY_LENGTH)
-        m = re.search(r"a text that still holds a copy after (\d+) reads becomes `<redacted>` whole", TOOLS)
+        m = re.search(r"at most (\d+) times, and becomes `<redacted>` whole when the last of those reads still finds", TOOLS)
         assert m is not None
         self.assertEqual(int(m.group(1)), tools._KEY_ROUNDS)
         m = re.search(r"that part is replaced too once it holds (\d+) or more of the key's letters and digits", TOOLS)
