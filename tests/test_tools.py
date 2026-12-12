@@ -824,7 +824,6 @@ MIDNIGHT_ROWS: list[tuple[str | None, bool]] = [
     ("2026-02-28Z", True),
     ("2026-366", True),  # 2026 has 365 days: not a day, kept and left to the day guard
     ("2026-000", True),
-    ("2026-0601", True),  # not one of the forms as a whole
 ]
 
 

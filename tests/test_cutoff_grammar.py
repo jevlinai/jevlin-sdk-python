@@ -5,7 +5,9 @@ Python version, so the same assertions hold on every supported version.
 """
 import datetime as dt
 import inspect
+import re
 import unittest
+from types import ModuleType
 
 import jevlin.guard as guard
 import jevlin.timeutil as timeutil
@@ -21,7 +23,8 @@ URL = "https://example.com/a"
 
 KEPT = "kept"
 LEFT_OUT = "left out"
-STOPPED = "stopped"  # the cutoff guard refuses the answer before the filter sees it
+STOPPED = "stopped"  # the cutoff guard refuses the answer before the filter sees it (the filter would leave it out)
+STOPPED_TEXT = "stopped, other text"  # the guard refuses it; the filter on its own keeps it as other text
 
 # (published, outcome) at a noon cutoff, 2026-03-01T12:00:00Z
 NOON_TABLE: list[tuple[str | None, str]] = [
@@ -46,9 +49,26 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026-02-28T11:61:00Z", LEFT_OUT),  # a field out of range
     ("2026-02-30T11:00:00Z", LEFT_OUT),  # a day that does not exist
     ("2026-03-01T11:00:00+24:00", LEFT_OUT),  # an offset out of range
-    ("2026-03-01T1١:00:00Z", STOPPED),  # a digit that is not ASCII
-    ("2026-02-28T1١:00:00Z", LEFT_OUT),
-    ("٢٠٢٦-02-28T11:00:00Z", LEFT_OUT),
+    ("2026-03-01T1\u0661:00:00Z", STOPPED),  # a digit that is not ASCII
+    ("2026-02-28T1\u0661:00:00Z", LEFT_OUT),
+    ("\u0662\u0660\u0662\u0666-02-28T11:00:00Z", LEFT_OUT),
+    ("2026-02-28T1\U0001ccf1:00:00Z", LEFT_OUT),  # a digit added in Unicode 16
+    ("2026-02-28_20:00:00-05:00", LEFT_OUT),  # another separator
+    ("2026-02-28\xa020:00:00-05:00", LEFT_OUT),
+    ("2026-03-01T11:00:00 +01:00", LEFT_OUT),  # a space before the offset: on its own day, so the guard accepts it
+    # one timed value per date form, on the cutoff day after the cutoff
+    ("2026-03-01T13:00Z", LEFT_OUT),
+    ("20260301T13:00Z", LEFT_OUT),
+    ("2026/03/01T13:00Z", LEFT_OUT),
+    ("2026-W09-7T13:00Z", STOPPED),  # its start also reads as week 9 followed by text: the next day for the guard
+    ("2026W097T13:00Z", STOPPED),
+    ("2026-W09T13:00Z", LEFT_OUT),
+    ("2026W09T13:00Z", LEFT_OUT),
+    ("2026-060T13:00Z", LEFT_OUT),
+    # a later day in a basic or week form
+    ("20260302T100000Z", STOPPED),
+    ("2026W101T13:00Z", STOPPED),
+    ("20260302 (updated)", STOPPED_TEXT),
     # timed values the grammar reads: strictly after the cutoff instant is left out
     ("2026-03-01T12:00:00Z", KEPT),  # an equal instant
     ("2026-03-01T12:00Z", KEPT),
@@ -58,7 +78,12 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026-03-01T13:00:00+01", KEPT),
     ("2026-03-01T17:30:00+05:30:00", KEPT),
     ("2026-03-01t11:00z", KEPT),
-    ("2026-03-01T11:00", KEPT),  # no zone reads as UTC
+    ("2026-03-01T11:00", LEFT_OUT),  # no zone: read as UTC, and 12 hours or less before the cutoff
+    ("2026-03-01T00:00:00", LEFT_OUT),  # no zone, exactly 12 hours before
+    ("2026-02-28T23:59:59", KEPT),  # no zone, 12 hours and 1 second before
+    ("2026-03-01T00:00:00Z", KEPT),  # the same with a zone
+    ("2026-02-28T23:59:59.9999985", LEFT_OUT),  # no zone and over-precise: 2 microseconds more
+    ("2026-02-28T23:59:59.9999975", KEPT),
     ("2026-03-01 13:00", LEFT_OUT),
     ("2026-03-01T12:00:01Z", LEFT_OUT),  # a plain later instant
     ("2026-03-01T13:00:01+0100", LEFT_OUT),
@@ -74,9 +99,13 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026-03-01T12:00:00.000000100Z", LEFT_OUT),
     ("2026-03-01T17:30:00+05:30:00.0000001", LEFT_OUT),  # a fraction in the offset
     ("2026-03-01T12:00:00-00:00:00.0000001", LEFT_OUT),
-    # date-only and other text: as before
+    # date-only and other text: as before, with the week forms
     ("2026-03-01", KEPT),
     ("2026-03-01Z", KEPT),
+    ("2026W097", KEPT),
+    ("2026-W09", KEPT),  # week 9 stands for its last day, 1 March
+    ("2026W09", KEPT),
+    ("2026W101", STOPPED),
     ("2026-02-28", KEPT),
     ("2026-03-02", STOPPED),
     ("2026-02-28 (updated)", KEPT),
@@ -95,6 +124,20 @@ MIDNIGHT_TABLE: list[tuple[str | None, str]] = [
     ("2026-02-28T13Z", LEFT_OUT),
     ("2026-02-28T24:00:00Z", LEFT_OUT),
     ("2026-02-28T23:59:60Z", LEFT_OUT),
+    ("2026-02-28T\U0001ccf2\U0001ccf0:00:00-05:00", LEFT_OUT),  # digits added in Unicode 16
+    ("2026W097T01:00Z", STOPPED),  # also read as week 9 followed by text: the next day
+    ("2026-02-28_20:00:00-05:00", LEFT_OUT),
+    # date-only in the week forms: the cutoff's day is left out at a midnight cutoff
+    ("2026W097", LEFT_OUT),
+    ("2026-W09", LEFT_OUT),
+    ("2026W09", LEFT_OUT),
+    ("2026-W08", KEPT),
+    # no zone: left out from 12 hours before the cutoff
+    ("2026-02-28T12:00:00", LEFT_OUT),
+    ("2026-02-28T11:59:59", KEPT),
+    ("2026-02-28T12:00:00Z", KEPT),
+    # a date, then text: the next day for the guard
+    ("2026-0601", STOPPED_TEXT),
 ]
 
 
@@ -117,16 +160,16 @@ class FilterTableTests(unittest.TestCase):
     def check(self, cutoff: str, at: dt.datetime, table: list[tuple[str | None, str]]) -> None:
         for published, outcome in table:
             with self.subTest(published=published, path="after_cutoff"):
-                self.assertEqual(tools.after_cutoff(published, at), outcome != KEPT)
+                self.assertEqual(tools.after_cutoff(published, at), outcome not in (KEPT, STOPPED_TEXT))
             with self.subTest(published=published, path="search"):
-                if outcome == STOPPED:
+                if outcome in (STOPPED, STOPPED_TEXT):
                     with self.assertRaises(SnapshotGuardError):
                         _search(cutoff, published)
                 else:
                     obs, dropped = _search(cutoff, published)
                     self.assertEqual((obs["status"], dropped), ("ok", 0) if outcome == KEPT else ("no_results", 1))
             with self.subTest(published=published, path="read"):
-                if outcome == STOPPED:
+                if outcome in (STOPPED, STOPPED_TEXT):
                     with self.assertRaises(SnapshotGuardError):
                         _read(cutoff, published)
                 else:
@@ -147,6 +190,22 @@ class FilterTableTests(unittest.TestCase):
         self.assertEqual(_search(MIDNIGHT, "2026-03-01")[0]["status"], "no_results")
         self.assertEqual(_read(NOON, "2026-03-01")[0]["status"], "ok")
         self.assertEqual(_read(MIDNIGHT, "2026-03-01")[0]["status"], "no_content")
+
+    def test_a_value_with_no_zone_within_12_hours_before_the_cutoff_is_left_out(self) -> None:
+        # read as UTC, it may still have been written west of UTC: 12 hours before is left out, 12 h 1 s is kept
+        rows: list[tuple[str, bool]] = [
+            ("2026-03-01T00:00:00", True),
+            ("2026-02-28T23:59:59", False),
+            ("2026-03-01T00:00:00Z", False),
+            ("2026-03-01T00:00:00+00:00", False),
+        ]
+        for published, left_out in rows:
+            with self.subTest(published=published):
+                self.assertEqual(tools.after_cutoff(published, NOON_AT), left_out)
+                obs, dropped = _search(NOON, published)
+                self.assertEqual((obs["status"], dropped), ("no_results", 1) if left_out else ("ok", 0))
+        # the guard's day check does not change for it
+        _guarded_search(NOON, "2026-03-01T11:59:59")
 
     def test_the_extremes_never_raise(self) -> None:
         earliest = dt.datetime.min.replace(tzinfo=UTC)
@@ -175,6 +234,9 @@ DAY_TABLE: list[tuple[object, int | None, int | None]] = [
     ("2026/03/02", _day(2026, 3, 2), _day(2026, 3, 2)),
     ("20260302", _day(2026, 3, 2), _day(2026, 3, 2)),
     ("2026-W10-1", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026W101", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-W10", _day(2026, 3, 8), _day(2026, 3, 8)),  # a week alone is its last day
+    ("2026W10", _day(2026, 3, 8), _day(2026, 3, 8)),
     ("2026-061", _day(2026, 3, 2), _day(2026, 3, 2)),
     # the grammar: the UTC day of the instant
     ("2026-03-01T23:30:00-05:00", _day(2026, 3, 1), _day(2026, 3, 2)),
@@ -187,7 +249,7 @@ DAY_TABLE: list[tuple[object, int | None, int | None]] = [
     # over-precise near midnight: counted 2 microseconds later (written, this one is exactly 2 March 00:00Z)
     ("2026-03-01T23:59:59.9999999-00:00:00.0000001", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01T23:59:59.9999970Z", _day(2026, 3, 1), _day(2026, 3, 1)),
-    # a real date, then text the grammar cannot read: the next day, unless a time before 24:00 at UTC or east of it
+    # a date in any form, then text the grammar cannot read: the next day, unless a time before 24:00 at UTC or east
     ("2026-03-01T25:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01T24:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01T23:59:60Z", _day(2026, 3, 1), _day(2026, 3, 1)),  # a leap second is its own day's last
@@ -199,19 +261,27 @@ DAY_TABLE: list[tuple[object, int | None, int | None]] = [
     ("2026-03-01T23:00:00+25:00", _day(2026, 3, 1), _day(2026, 3, 1)),  # east of UTC: earlier
     ("2026-03-01T23:00:00-25:00", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01T13:00:00 EST", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T1٣:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-03-01T1\u0663:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01Tgarbage", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01 (updated)", _day(2026, 3, 1), _day(2026, 3, 2)),
     ("2026-03-01junk", _day(2026, 3, 1), _day(2026, 3, 2)),
-    # anything else: the first ten characters as an ISO week date, as before; a week alone is its last day
-    ("2026-W10-1T10:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026W101", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-W10", _day(2026, 3, 8), _day(2026, 3, 8)),
-    ("2026W10", _day(2026, 3, 8), _day(2026, 3, 8)),
-    ("2026-W101", None, None),  # hyphens in one place only
-    ("20260302T100000Z", None, None),
+    ("2026-03-01T11:00:00 +01:00", _day(2026, 3, 1), _day(2026, 3, 1)),  # a space before an offset east of UTC
+    ("20260302T100000Z", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("20260302 (updated)", _day(2026, 3, 2), _day(2026, 3, 3)),
+    ("2026/03/01 10:00", _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026-061T10:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-0601", _day(2026, 3, 1), _day(2026, 3, 2)),  # an ordinal day, then a digit
+    ("2026-W09T13:00Z", _day(2026, 3, 1), _day(2026, 3, 1)),
+    # a week date, then a time: never its written day when its UTC day is later
+    ("2026-W09-7T23:00:00-05:00", _day(2026, 3, 1), _day(2026, 3, 2)),
+    # where a week alone and the same week with a day both start the text, the later answer counts
+    ("2026W097T01:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026W101T13:00Z", _day(2026, 3, 8), _day(2026, 3, 9)),
+    ("2026-W10-1T10:00Z", _day(2026, 3, 8), _day(2026, 3, 9)),
+    ("2026-W101", _day(2026, 3, 8), _day(2026, 3, 9)),
+    # no date at the start
     ("2026-02-30T10:00:00Z", None, None),
-    ("٢٠٢٦-٠٣-٠٢", None, None),
+    ("\u0662\u0660\u0662\u0666-\u0660\u0663-\u0660\u0662", None, None),
     ("spring", None, None),
     ("", None, None),
     (None, None, None),
@@ -257,6 +327,13 @@ class GuardDayTests(unittest.TestCase):
             ("2026-03-02T10:00", "published text starts with a date after the cutoff's UTC day"),
             ("2026/03/02", "published text starts with a date after the cutoff's UTC day"),
             ("2026-W10-1T10:00Z", "published text starts with a date after the cutoff's UTC day"),
+            ("20260302T100000Z", "published text starts with a date after the cutoff's UTC day"),
+            ("2026W101T13:00Z", "published text starts with a date after the cutoff's UTC day"),
+            ("20260302 (updated)", "published text starts with a date after the cutoff's UTC day"),
+            ("2026-0601", "published text may be after the cutoff's UTC day"),
+            ("2026-W09-7T23:00:00-05:00", "published text may be after the cutoff's UTC day"),
+            ("2026-03-01T11:00:00 +01:00", None),
+            ("2026-03-01T11:59:59", None),  # no zone: read as UTC by the guard
             ("2026-03-01T23:59:60Z", None),
             ("2026-03-01T13Z", None),
             ("2026-03-01T13:00:00 UTC", None),
@@ -265,7 +342,6 @@ class GuardDayTests(unittest.TestCase):
             ("2026-02-28T25:00:00Z", None),
             ("2026-03-01", None),
             ("2026-03-01Z", None),
-            ("20260302T100000Z", None),
             ("spring", None),
         ]
         for published, reason in rows:
@@ -314,7 +390,7 @@ SAVED_AT_TABLE: list[tuple[object, str]] = [
     ("2026-03-01T24:00:00Z", UNREADABLE),
     ("2026-02-28T23:59:60Z", UNREADABLE),
     ("2026-03-01T11:00:00+24:00", UNREADABLE),
-    ("2026-03-01T1١:00:00Z", UNREADABLE),
+    ("2026-03-01T1\u0661:00:00Z", UNREADABLE),
     (" 2026-03-01T11:00:00Z", UNREADABLE),
     ("0001-01-01T00:00:00+01:00", UNREADABLE),  # before 0001-01-01 in UTC
 ]
@@ -383,7 +459,7 @@ class ParseZTests(unittest.TestCase):
             "2026-03-01T12:00:00",
             "2026-02-30T12:00:00Z",
             "2026-03-01T12:60:00Z",
-            "2026-03-01T1٢:00:00Z",
+            "2026-03-01T1\u0662:00:00Z",
             " 2026-03-01T12:00:00Z",
             "2026-03-01T12:00:00Z\n",
             "",
@@ -415,12 +491,33 @@ class DateOnlyTests(unittest.TestCase):
             ("2026-W10-0", None),
             ("9999-W52-7", None),  # past 9999-12-31
             ("2026-0301", None),
-            ("2026W101", None),
-            ("٢٠٢٦-03-01", None),
+            ("2026W101", dt.date(2026, 3, 2)),
+            ("2026W097", dt.date(2026, 3, 1)),
+            ("2026-W09", dt.date(2026, 3, 1)),  # a week alone is its last day, Sunday
+            ("2026W09", dt.date(2026, 3, 1)),
+            ("2026-W53", dt.date(2027, 1, 3)),
+            ("2025-W53", None),  # 2025 has 52 ISO weeks
+            ("2026W54", None),
+            ("2026-W101", None),
+            ("2026W10-1", None),
+            ("\u0662\u0660\u0662\u0666-03-01", None),
         ]
         for text, expected in rows:
             with self.subTest(text=text):
                 self.assertEqual(timeutil.date_only(text), expected)
+
+
+def _patterns(module: ModuleType) -> list[re.Pattern[str]]:
+    """The compiled patterns a module holds at its top level, also inside tuples."""
+    found: list[re.Pattern[str]] = []
+    stack: list[object] = list(vars(module).values())
+    while stack:
+        value = stack.pop()
+        if isinstance(value, re.Pattern):
+            found.append(value)
+        elif isinstance(value, tuple):
+            stack.extend(value)
+    return found
 
 
 class NoVersionDependentParserTests(unittest.TestCase):
@@ -430,6 +527,14 @@ class NoVersionDependentParserTests(unittest.TestCase):
             with self.subTest(module=module.__name__):
                 self.assertNotIn("fromisoformat(", source)
                 self.assertNotIn("version_info", source)
+
+    def test_no_cutoff_pattern_uses_a_unicode_class(self) -> None:
+        # \d, \w and \s follow the Unicode version Python ships, which changes between versions
+        patterns = [tools._TIMED, *_patterns(guard), *_patterns(timeutil)]
+        self.assertGreater(len(patterns), 10)
+        for pattern in patterns:
+            with self.subTest(pattern=pattern.pattern):
+                self.assertIsNone(re.search(r"\\[dwsDWS]", pattern.pattern))
 
 
 if __name__ == "__main__":

@@ -20,9 +20,9 @@ def parse_z(s: object) -> dt.datetime:
     point, and a literal Z, in ASCII digits. It is read by the timestamp grammar (see `read_stamp`), so 24:00, a leap
     second and any other form are a ValueError on every Python version."""
     stamp = read_stamp(s) if isinstance(s, str) else None
-    if stamp is None or stamp.match["sep"] != "T" or stamp.match["utc"] != "Z" or not _to_the_microsecond(stamp):
+    if stamp is None or stamp.match["sep"] != "T" or stamp.match["utc"] != "Z" or not _whole_micros(stamp):
         raise ValueError("not an RFC 3339 UTC time ending in Z")
-    return stamp.written(dt.UTC)
+    return stamp.wall(dt.UTC)
 
 
 def fmt_z(t: dt.datetime) -> str:
@@ -137,12 +137,15 @@ def parse_cutoff(value: object, name: str = "as_of") -> dt.datetime:
 
 # ---------------------------------------------------------------------------------------------- the cutoff check
 
-# The one grammar for a timestamp the cutoff check compares. Every field is read from its own group and built by hand,
-# never by `fromisoformat`, so a value reads the same on every Python version. ASCII digits only, matched against the
-# whole text: YYYY-MM-DD; then T, t or a space; then hh:mm, optionally followed by :ss and a fraction (a point or a
-# comma, then any number of digits); then Z, z, an offset, or no zone. An offset is + or - and hh, hhmm, hh:mm, hhmmss
-# or hh:mm:ss, with a fraction after its seconds. The date must exist, hours run 00-23 and minutes and seconds 00-59,
-# so 24:00 and a leap second are not read. Each caller narrows it further (`parse_z`, `parse_saved_at`).
+# Every timestamp the cutoff check compares is read with the pattern below, never with the standard library's ISO
+# parser, whose accepted forms change from one Python version to the next. In order, with ASCII digits only:
+# - the date, YYYY-MM-DD;
+# - one separator: T, t or a space;
+# - the time: hh:mm, then :ss if present, then a fraction if present (a point or a comma, then one or more digits);
+# - the zone, if present: Z, z or an offset. An offset is a sign and two hour digits, optionally followed by minutes
+#   and then seconds, with colons between all of them or none; its seconds may carry a fraction. No zone means UTC.
+# `read_stamp` then range-checks each field (a day that exists, hours up to 23, minutes and seconds up to 59), so
+# 24:00 and leap seconds are not read. `parse_z` and `parse_saved_at` accept only a part of it.
 _STAMP = re.compile(
     r"(?P<year>[0-9]{4})-(?P<month>[0-9]{2})-(?P<day>[0-9]{2})(?P<sep>[Tt ])"
     r"(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2})(?::(?P<second>[0-9]{2})(?:(?P<point>[.,])(?P<fraction>[0-9]+))?)?"
@@ -151,70 +154,83 @@ _STAMP = re.compile(
     r"|(?P<off_bm>[0-9]{2})(?:(?P<off_bs>[0-9]{2})(?:[.,](?P<off_bf>[0-9]+))?)?"
     r")?)?"
 )
-_US = 1_000_000
-DAY_US = 86_400 * _US
-# A fraction with more than six digits that are not trailing zeros is read to its first six. Each such cut moves the
-# value read by less than a microsecond, so the instant written is less than 2 microseconds after the one read.
+_ONE_US = dt.timedelta(microseconds=1)
+_YEAR_ONE = dt.datetime(1, 1, 1)
+US_PER_DAY = 86_400_000_000
+# Keeping six digits of a fraction drops less than a microsecond from it. A timestamp has at most two fractions (in
+# its time and in its offset), so the moment it names is less than 2 microseconds after the one read from it.
 OVER_PRECISE_US = 2
 
 
 class Stamp(NamedTuple):
-    """A timestamp the grammar read (`read_stamp`): its fields as written, and the match for narrower checks."""
+    """What `read_stamp` found: each field as written, and the match itself for callers that accept less."""
 
     match: re.Match[str]
     date: dt.date
     hour: int
     minute: int
     second: int
-    micro: int  # the first six fraction digits, as microseconds
-    offset_us: int | None  # east of UTC in microseconds (Z is 0); None when no zone is written
-    over_precise: bool  # a fraction, in the time or in the offset, with more than six digits once trailing zeros go
+    micro: int  # the fraction's first six digits, in microseconds
+    offset_us: int | None  # how far east of UTC the zone is, in microseconds: 0 for Z, None when no zone is written
+    over_precise: bool  # a fraction (of the time or of the offset) has a digit other than 0 after its sixth
 
-    def utc_us(self) -> int:
-        """The instant in microseconds from 0001-01-01T00:00:00Z, negative before it; no zone reads as UTC. Integers
-        only, so no value overflows."""
-        local = (self.date.toordinal() - 1) * 86_400 + self.hour * 3600 + self.minute * 60 + self.second
-        return local * _US + self.micro - (self.offset_us or 0)
-
-    def written(self, tz: dt.tzinfo) -> dt.datetime:
-        """The date and time as written, with `tz`."""
+    def wall(self, tz: dt.tzinfo | None = None) -> dt.datetime:
+        """The date and time as written, with `tz` attached."""
         d = self.date
         return dt.datetime(d.year, d.month, d.day, self.hour, self.minute, self.second, self.micro, tzinfo=tz)
 
+    def instant(self) -> int:
+        """The moment as an int: microseconds since the start of 0001-01-01 UTC (below zero for an earlier one). With
+        no zone the time is taken as UTC. Plain integers, so a value near either end of the calendar cannot
+        overflow."""
+        return (self.wall() - _YEAR_ONE) // _ONE_US - (self.offset_us or 0)
 
-def _six(fraction: str | None) -> int:
-    """A fraction's first six digits as microseconds (0 when there is none)."""
-    return int((fraction or "")[:6].ljust(6, "0"))
+
+def instant_of(t: dt.datetime) -> int:
+    """`Stamp.instant` for an aware datetime. A naive one is a ValueError."""
+    offset = t.utcoffset()
+    if offset is None:
+        raise ValueError("a naive datetime has no instant")
+    return (t.replace(tzinfo=None) - _YEAR_ONE) // _ONE_US - offset // _ONE_US
+
+
+def _micros(digits: str) -> int:
+    """Up to six fraction digits as microseconds; the rest are dropped."""
+    return int(digits[:6].ljust(6, "0"))
 
 
 def read_stamp(text: str) -> Stamp | None:
-    """`text` read by the timestamp grammar (the whole text), or None. Never raises."""
+    """The whole of `text` read with the timestamp pattern above, or None when it does not match or a field is out of
+    range. Never raises."""
     m = _STAMP.fullmatch(text)
     if m is None:
         return None
     hour, minute, second = int(m["hour"]), int(m["minute"]), int(m["second"] or 0)
-    off_h, off_m, off_s = int(m["off_h"] or 0), int(m["off_m"] or m["off_bm"] or 0), int(m["off_s"] or m["off_bs"] or 0)
-    if hour > 23 or off_h > 23 or max(minute, second, off_m, off_s) > 59:
+    off_hours = int(m["off_h"] or 0)
+    off_minutes = int(m["off_m"] or m["off_bm"] or 0)
+    off_seconds = int(m["off_s"] or m["off_bs"] or 0)
+    ceilings = ((hour, 23), (off_hours, 23), (minute, 59), (second, 59), (off_minutes, 59), (off_seconds, 59))
+    if any(value > ceiling for value, ceiling in ceilings):
         return None
     try:
         date = dt.date(int(m["year"]), int(m["month"]), int(m["day"]))
     except ValueError:
         return None
-    fraction: str | None = m["fraction"]
-    off_fraction: str | None = m["off_f"] or m["off_bf"]
+    fraction: str = m["fraction"] or ""
+    off_fraction: str = m["off_f"] or m["off_bf"] or ""
     offset: int | None = None
-    if m["sign"] is not None:
-        offset = (off_h * 3600 + off_m * 60 + off_s) * _US + _six(off_fraction)
-        if m["sign"] == "-":
-            offset = -offset
-    elif m["utc"] is not None:
+    if m["utc"] is not None:
         offset = 0
-    over = any(f is not None and len(f.rstrip("0")) > 6 for f in (fraction, off_fraction))
-    return Stamp(m, date, hour, minute, second, _six(fraction), offset, over)
+    elif m["sign"] is not None:
+        span = dt.timedelta(hours=off_hours, minutes=off_minutes, seconds=off_seconds) // _ONE_US
+        span += _micros(off_fraction)
+        offset = span if m["sign"] == "+" else -span
+    over_precise = len(fraction.rstrip("0")) > 6 or len(off_fraction.rstrip("0")) > 6
+    return Stamp(m, date, hour, minute, second, _micros(fraction), offset, over_precise)
 
 
-def _to_the_microsecond(stamp: Stamp) -> bool:
-    """True when the stamp has seconds and, if it has a fraction, at most six digits after a point."""
+def _whole_micros(stamp: Stamp) -> bool:
+    """True when the stamp has seconds, and any fraction is a point and at most six digits."""
     m = stamp.match
     second: str | None = m["second"]
     point: str | None = m["point"]
@@ -223,63 +239,80 @@ def _to_the_microsecond(stamp: Stamp) -> bool:
 
 
 def parse_saved_at(value: object) -> dt.datetime | None:
-    """A copy's `saved_at` as an aware datetime in the offset it was written in, or None. The timestamp grammar,
-    narrowed to RFC 3339: T or t (not a space), seconds with at most six fraction digits after a point, and Z, z or an
-    offset written as +hh:mm or -hh:mm. More digits are None, never cut: a cut could move a later value onto the
-    cutoff. An instant that cannot be converted to UTC is None too. Never raises."""
+    """A copy's `saved_at` as an aware datetime in the offset it was written in, or None. Only RFC 3339 is read:
+    the timestamp pattern with a T or t (not a space), seconds with at most six fraction digits after a point, and Z,
+    z or an offset written +hh:mm or -hh:mm. A longer fraction is None rather than shortened, since shortening could
+    move a later copy onto the cutoff. A value that cannot be converted to UTC is None too. Never raises."""
     stamp = read_stamp(value) if isinstance(value, str) else None
-    if stamp is None or stamp.match["sep"] == " " or not _to_the_microsecond(stamp):
+    if stamp is None or stamp.match["sep"] == " " or not _whole_micros(stamp):
         return None
     m = stamp.match
     if m["utc"] is None and (m["off_m"] is None or m["off_s"] is not None):
         return None  # no zone, or an offset not written as hh:mm
     try:
-        saved = stamp.written(dt.timezone(dt.timedelta(microseconds=stamp.offset_us or 0)))
+        saved = stamp.wall(dt.timezone(dt.timedelta(microseconds=stamp.offset_us or 0)))
         saved.astimezone(dt.UTC)
     except (ValueError, OverflowError):
         return None
     return saved
 
 
-def utc_us(t: dt.datetime) -> int:
-    """An aware datetime as microseconds from 0001-01-01T00:00:00Z (see `Stamp.utc_us`). A naive one is a
-    ValueError."""
-    offset = t.utcoffset()
-    if offset is None:
-        raise ValueError("a naive datetime has no instant")
-    local = (t.toordinal() - 1) * 86_400 + t.hour * 3600 + t.minute * 60 + t.second
-    return local * _US + t.microsecond - offset // dt.timedelta(microseconds=1)
-
-
-# date-only forms, each matched against the whole text: three with (year, month, day) groups, an ISO week day and an
-# ordinal day
-_CALENDAR_DAYS = (
-    re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})"),
-    re.compile(r"([0-9]{4})/([0-9]{2})/([0-9]{2})"),
-    re.compile(r"([0-9]{4})([0-9]{2})([0-9]{2})"),
+# The date forms the cutoff check reads, each with how its groups name a day:
+# - "ymd": year, month, day (YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD);
+# - "ywd": ISO year, week, weekday (YYYY-Www-D, YYYYWwwD);
+# - "yw": ISO year and week, which stands for the week's last day, its Sunday (YYYY-Www, YYYYWww);
+# - "yd": year and day of the year (YYYY-DDD).
+_DATE_FORMS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})"), "ymd"),
+    (re.compile(r"([0-9]{4})/([0-9]{2})/([0-9]{2})"), "ymd"),
+    (re.compile(r"([0-9]{4})([0-9]{2})([0-9]{2})"), "ymd"),
+    (re.compile(r"([0-9]{4})-W([0-9]{2})-([0-9])"), "ywd"),
+    (re.compile(r"([0-9]{4})W([0-9]{2})([0-9])"), "ywd"),
+    (re.compile(r"([0-9]{4})-W([0-9]{2})"), "yw"),
+    (re.compile(r"([0-9]{4})W([0-9]{2})"), "yw"),
+    (re.compile(r"([0-9]{4})-([0-9]{3})"), "yd"),
 )
-_WEEK_DAY = re.compile(r"([0-9]{4})-W([0-9]{2})-([0-9])")
-_ORDINAL_DAY = re.compile(r"([0-9]{4})-([0-9]{3})")
+
+
+def _form_day(m: re.Match[str], kind: str) -> dt.date | None:
+    """The day a match of one of `_DATE_FORMS` names, built by hand (`date`, `date.fromisocalendar`, ordinal
+    arithmetic), or None when there is no such day."""
+    try:
+        if kind == "ymd":
+            return dt.date(int(m[1]), int(m[2]), int(m[3]))
+        if kind == "ywd":
+            return dt.date.fromisocalendar(int(m[1]), int(m[2]), int(m[3]))
+        if kind == "yw":
+            return dt.date.fromisocalendar(int(m[1]), int(m[2]), 7)
+        year, ordinal = int(m[1]), int(m[2])
+        if year < 1 or not 1 <= ordinal <= (366 if calendar.isleap(year) else 365):
+            return None
+        return dt.date(year, 1, 1) + dt.timedelta(days=ordinal - 1)
+    except (ValueError, OverflowError):
+        return None
 
 
 def date_only(text: str) -> dt.date | None:
-    """The day a date-only value names, or None. The whole text must be `YYYY-MM-DD`, `YYYY/MM/DD`, `YYYYMMDD`,
-    `YYYY-Www-D` (an ISO week day) or `YYYY-DDD` (an ordinal day) in ASCII digits, and name a day that exists. Built
-    by hand (`date`, `date.fromisocalendar`, ordinal arithmetic), the same on every Python version. Never raises."""
-    try:
-        for form in _CALENDAR_DAYS:
-            m = form.fullmatch(text)
-            if m is not None:
-                return dt.date(int(m[1]), int(m[2]), int(m[3]))
-        m = _WEEK_DAY.fullmatch(text)
+    """The day a date-only value names, or None. The whole text must be one of the date forms in ASCII digits:
+    `YYYY-MM-DD`, `YYYY/MM/DD`, `YYYYMMDD`, `YYYY-Www-D`, `YYYYWwwD` (ISO week dates), `YYYY-Www`, `YYYYWww` (an ISO
+    week, read as its last day) or `YYYY-DDD` (an ordinal day), and name a day that exists. The same on every Python
+    version. Never raises."""
+    for form, kind in _DATE_FORMS:
+        m = form.fullmatch(text)
         if m is not None:
-            return dt.date.fromisocalendar(int(m[1]), int(m[2]), int(m[3]))
-        m = _ORDINAL_DAY.fullmatch(text)
-        if m is not None:
-            year, ordinal = int(m[1]), int(m[2])
-            if year < 1 or not 1 <= ordinal <= (366 if calendar.isleap(year) else 365):
-                return None
-            return dt.date(year, 1, 1) + dt.timedelta(days=ordinal - 1)
-    except (ValueError, OverflowError):
-        return None
+            return _form_day(m, kind)
     return None
+
+
+def dates_at_start(text: str) -> list[tuple[dt.date, int]]:
+    """Every (day, length) where one of the date forms of `date_only`, read by itself, starts `text` and names a day.
+    Two forms can both match (a week with no day, and the same week with one): each gives its own entry. Never
+    raises."""
+    found: list[tuple[dt.date, int]] = []
+    for form, kind in _DATE_FORMS:
+        m = form.match(text)
+        if m is not None:
+            day = _form_day(m, kind)
+            if day is not None:
+                found.append((day, m.end()))
+    return found

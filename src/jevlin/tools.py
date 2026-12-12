@@ -11,8 +11,9 @@ A tool set is dated or live, decided when it is built:
 - dated: the client is pinned (built with `pinned_as_of`, as for a run key) or `as_of` is given (both: they must be
   equal). The cutoff comes from the client or the operator, never from the model: no tool schema has a date, a
   cutoff or a provider field, and an argument outside the schema is refused. A dated search also drops a page timed
-  after the cutoff instant or timed in a form it cannot read, and a page dated only by a day that starts at or after
-  it (see `after_cutoff`);
+  after the cutoff instant, a page whose time it cannot read (a date, any one character and a digit, then anything
+  its one timestamp format does not take), and a page dated only by a day that starts at or after it (see
+  `after_cutoff`);
 - live: neither, and `live=True`. Neither and not live is a ValueError, so nobody gets live tools by accident.
 
 `AnswerKeyGuard` (opt-in) leaves benchmark answer sources out of what the model sees: a search drops a result whose
@@ -48,7 +49,7 @@ from .errors import (
     TransportError,
     UnexpectedResponse,
 )
-from .timeutil import OVER_PRECISE_US, date_only, parse_cutoff, read_stamp, utc_us
+from .timeutil import OVER_PRECISE_US, date_only, instant_of, parse_cutoff, read_stamp
 from .types import FetchResult, MergedPage, SearchResult, validate_rollout
 
 __all__ = [
@@ -77,9 +78,20 @@ SEARCH_DESCRIPTION = "Search the web. Returns up to {n} results with a title, UR
 READ_DESCRIPTION = "Read one web page by its URL, from a search result."
 
 _URL_RE = re.compile(r"^https?://\S+$")
-# A timed value: a date in one of the date-only forms (any digits, ASCII or not), then T, t or a space and a digit.
-# Only the timestamp grammar (`timeutil.read_stamp`) reads one, and what it cannot read is left out.
-_TIMED = re.compile(r"(?:\d{4}-\d{2}-\d{2}|\d{4}/\d{2}/\d{2}|\d{8}|\d{4}-W\d{2}-\d|\d{4}-\d{3})[Tt ]\d")
+# What counts as a digit when the filter decides whether a value is timed: an ASCII digit or any character outside
+# ASCII. Not `\d`, whose set grows with each Unicode version Python ships; this way a digit of any script fails closed
+# alike on every version.
+_DIGIT_LIKE = r"(?:[0-9]|[^\x00-\x7f])"
+# The date forms of `timeutil.date_only`, with 9 for a digit position.
+_TIMED_DATES = ("9999-99-99", "9999/99/99", "99999999", "9999-W99-9", "9999W999", "9999-W99", "9999W99", "9999-999")
+# A timed value: one of those dates, then any one character, then a digit. Only `timeutil.read_stamp` reads its time,
+# and what it cannot read is left out.
+_TIMED = re.compile(
+    "(?:" + "|".join(form.replace("9", _DIGIT_LIKE) for form in _TIMED_DATES) + ")." + _DIGIT_LIKE, re.DOTALL
+)
+# A timed value with no zone is left out when it is this close before the cutoff, read as UTC: it may have been
+# written in a zone west of UTC, which would put it later.
+_NO_ZONE_WINDOW_US = 12 * 3600 * 1_000_000
 _SAFE = re.compile(r"[^a-z0-9_]")
 _NOT_ALNUM = re.compile(r"[^a-z0-9]")
 # reasons a read can fail, as the observation's status
@@ -99,20 +111,23 @@ Observation = dict[str, object]
 def after_cutoff(published: object, cutoff: dt.datetime) -> bool:
     """True when a page whose raw `published` text is `published` must be left out at the cutoff instant `cutoff`.
 
-    The text is read after stripping surrounding white space, the same way on every Python version (nothing here
-    calls `fromisoformat`):
-    - Timed (a date in one of the date-only forms below, then `T`, `t` or a space, then a digit): read only by the
-      timestamp grammar (`timeutil.read_stamp`: `YYYY-MM-DD`, then `T`, `t` or a space, then `hh:mm`, optionally
-      `:ss` and a fraction, then `Z`, `z`, an offset or no zone, in ASCII digits). Left out when its instant is
-      strictly after the cutoff, so an equal instant is kept. A trailing `Z` or `z` reads as UTC (this filter stops
-      leaks, so a lowercase `z` must not slip through), and a value with no zone reads as UTC. A value the grammar
-      cannot read (another form, 24:00, a leap second, a zone name, a digit that is not ASCII, a field out of range)
-      is left out whatever its date.
+    The text is read after stripping surrounding white space, the same way on every Python version (no
+    `fromisoformat`, and no pattern whose digits follow the Unicode version):
     - Date-only, a day D, after one trailing `Z` or `z` is removed: `YYYY-MM-DD`, `YYYY/MM/DD`, `YYYYMMDD`,
-      `YYYY-Www-D` (an ISO week day) or `YYYY-DDD` (an ordinal day). Left out when D at 00:00Z is at or after the
-      cutoff. At a cutoff later in the day, a page dated that day is ambiguous (it may come from that morning), so
-      it is kept. At a midnight cutoff, T = D 00:00Z, the page can only come from T or later, so it is left out.
-      A day after the cutoff's day is left out too, as the cutoff guard would refuse it.
+      `YYYY-Www-D` or `YYYYWwwD` (an ISO week day), `YYYY-Www` or `YYYYWww` (an ISO week, read as its last day) or
+      `YYYY-DDD` (an ordinal day). Left out when D at 00:00Z is at or after the cutoff. At a cutoff later in the day,
+      a page dated that day is ambiguous (it may come from that morning), so it is kept. At a midnight cutoff,
+      T = D 00:00Z, the page can only come from T or later, so it is left out. A day after the cutoff's day is left
+      out too, as the cutoff guard would refuse it.
+    - Timed (a date in one of those forms, then any one character, then a digit, where any non-ASCII character counts
+      as a digit): read only by the timestamp format of `timeutil.read_stamp` (`YYYY-MM-DD`, then `T`, `t` or a
+      space, then `hh:mm`, optionally `:ss` and a fraction, then `Z`, `z`, an offset or no zone, in ASCII digits).
+      Left out when its instant is strictly after the cutoff, so an equal instant is kept. A trailing `Z` or `z`
+      reads as UTC (this filter stops leaks, so a lowercase `z` must not slip through). A value with no zone is read
+      as UTC, and since it may have been written in a zone west of UTC, it is left out when that reading is 12 hours
+      or less before the cutoff (at or after the cutoff minus 12 hours). A timed value that format cannot read
+      (another date form or separator, 24:00, a leap second, a zone name, a non-ASCII digit, a field out of range)
+      is left out on every day.
     - Anything else (missing, not a string, other text): kept, and left to the cutoff guard's day check.
 
     `cutoff` with no UTC offset (`utcoffset()` is None) reads as UTC. Nothing here raises.
@@ -123,24 +138,31 @@ def after_cutoff(published: object, cutoff: dt.datetime) -> bool:
     try:
         if cutoff.utcoffset() is None:
             cutoff = cutoff.replace(tzinfo=dt.timezone.utc)
-        if _TIMED.match(text):
-            return _timed_after(text, cutoff)
         day = date_only(text[:-1] if text[-1:] in ("Z", "z") else text)
-        return day is not None and dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc) >= cutoff
+        if day is not None:
+            return dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc) >= cutoff
+        return _TIMED.match(text) is not None and _timed_after(text, cutoff)
     except (ArithmeticError, ValueError, TypeError):
         return False
 
 
 def _timed_after(text: str, cutoff: dt.datetime) -> bool:
-    """`after_cutoff` for a timed value: True when the grammar cannot read it. A fraction (in the time or in the
-    offset) is read to its first 6 digits, the most a microsecond count holds. When a digit that is not zero is cut
-    off, the value written can be less than 2 microseconds after the one read, so such a value is left out from 2
-    microseconds before the cutoff: it might be after it. An exactly equal instant written with no extra digits is
-    kept. Instants are compared as integers, so no value overflows."""
+    """`after_cutoff` for a timed value: True when the timestamp format cannot read it. A fraction (in the time or in
+    the offset) is read to its first 6 digits, the most a microsecond count holds. When a digit that is not zero is
+    cut off, the value written can be less than 2 microseconds after the one read, so such a value is left out from 2
+    microseconds before the cutoff: it might be after it. An exactly equal instant written with a zone and no extra
+    digits is kept. A value with no zone is read as UTC but may have been written in a zone west of UTC, so it is
+    left out from 12 hours before the cutoff (`_NO_ZONE_WINDOW_US`), with the 2 microseconds on top when it has extra
+    digits. Instants are compared as integers, so no value overflows."""
     stamp = read_stamp(text)
     if stamp is None:
         return True
-    instant, limit = stamp.utc_us(), utc_us(cutoff)
+    instant, limit = stamp.instant(), instant_of(cutoff)
+    if stamp.offset_us is None:
+        limit -= _NO_ZONE_WINDOW_US
+        if stamp.over_precise:
+            limit -= OVER_PRECISE_US
+        return instant >= limit
     if stamp.over_precise:
         return instant >= limit - OVER_PRECISE_US
     return instant > limit

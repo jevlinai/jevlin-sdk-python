@@ -11,9 +11,10 @@ from typing import NoReturn
 from .errors import SnapshotGuardError
 from .evidence import DateEvidence, lookup_date_evidence
 from .timeutil import (
-    DAY_US,
     OVER_PRECISE_US,
+    US_PER_DAY,
     date_only,
+    dates_at_start,
     parse_cutoff,
     parse_echo,
     parse_instant,
@@ -39,33 +40,32 @@ def _refuse(message: str) -> SnapshotGuardError:
     return SnapshotGuardError(message)
 
 
-# a real date written YYYY-MM-DD at the start of a value
-_WRITTEN_DATE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
-# What may follow such a date, in a value the timestamp grammar cannot read, and still leave it on that date in UTC
-# under any reading: T, t or a space; an hour 00-23; then minutes 00-59 and seconds 00-60 (a leap second is the last
-# second of its own UTC day), with or without colons; a fraction on the last of them; then no zone (read as UTC, as
-# the grammar reads one), Z, z, UTC, GMT or a + offset (east of UTC, so earlier). None of it reaches 24:00 at UTC.
-_ON_ITS_DAY = re.compile(
+# A tail that may follow a date, in text the timestamp pattern cannot read, without moving the value past that date
+# in UTC:
+# - T, t or a space;
+# - an hour from 00 to 23, then optionally minutes (00-59) and seconds (00-60: a leap second is the last second of
+#   its own UTC day), with or without colons, the last of them optionally with a fraction;
+# - then no zone (taken as UTC), Z, z, UTC or GMT, or a + offset (east of UTC, so its UTC time is earlier), each
+#   optionally after a space.
+# Each time it allows is before 24:00 at UTC.
+_TIME_ON_THE_DAY = re.compile(
     r"[Tt ](?:[01][0-9]|2[0-3])(?::?[0-5][0-9](?::?(?:[0-5][0-9]|60))?)?(?:[.,][0-9]*)?"
-    r"(?:[Zz]| ?UTC| ?GMT|\+[0-9:.,]*)?"
+    r"(?:[Zz]| ?UTC| ?GMT| ?\+[0-9:.,]*)?"
 )
-# an ISO week date with or without hyphens, as Python's date parser reads one: YYYY-Www-D, YYYYWwwD, YYYY-Www, YYYYWww
-_ISO_WEEK = re.compile(r"([0-9]{4})(-?)W([0-9]{2})(?:\2([0-9]))?")
 
 
 def _day_read(raw: object) -> tuple[int, int] | None:
-    """(the day a `published` value is written on, the latest UTC day it can fall on), as proleptic Gregorian
-    ordinals that may lie outside `date.min` to `date.max`, or None when it names no day. It never gives a day earlier
-    than the value's UTC day could be, and it reads the same on every Python version (no `fromisoformat`). The text
-    is read as the cutoff filter reads it, after stripping surrounding white space:
-    - date-only (the filter's forms, with one trailing Z or z allowed): that day;
-    - a value the timestamp grammar reads (no zone reads as UTC): the UTC day of its instant, counting an over-precise
-      one 2 microseconds later (see `OVER_PRECISE_US`);
-    - a real date D written YYYY-MM-DD followed by text the grammar cannot read: the day after D, unless that text
-      reads as a time before 24:00 at UTC or east of it (`_ON_ITS_DAY`), which is D. An offset is under 24 hours, so
-      no reading of a time before 24:00 falls after the day after D;
-    - anything else: the day its first ten characters name as an ISO week date (`_ISO_WEEK`; a week with no day
-      counts as its last day), or None."""
+    """For a `published` text: (the day it names, the last UTC day it can be on), both as proleptic Gregorian
+    ordinals, which may lie outside what `date` covers; or None when no date starts it. The second is an upper
+    bound: it is never before the value's actual UTC day, and it comes out the same on every Python version.
+    After surrounding white space is stripped:
+    - a date-only value (`timeutil.date_only`, with one trailing Z or z allowed): its day, twice;
+    - a value `timeutil.read_stamp` reads: the day written, and the UTC day of its instant (2 microseconds later when
+      a fraction had to be shortened);
+    - any other text: each date form that starts it (`timeutil.dates_at_start`) is one reading, with its day D. The
+      reading gives D when the rest of the text is a time on that day (`_TIME_ON_THE_DAY`), and D + 1 otherwise: a
+      time before 24:00 in any zone, west of UTC included, is on D + 1 at the latest. When two forms both start the
+      text (a week alone, and the same week with a day), the later answer counts."""
     if not isinstance(raw, str):
         return None
     text = raw.strip()
@@ -74,24 +74,15 @@ def _day_read(raw: object) -> tuple[int, int] | None:
         return day.toordinal(), day.toordinal()
     stamp = read_stamp(text)
     if stamp is not None:
-        instant = stamp.utc_us() + (OVER_PRECISE_US if stamp.over_precise else 0)
-        return stamp.date.toordinal(), instant // DAY_US + 1
-    m = _WRITTEN_DATE.match(text)
-    if m is not None:
-        try:
-            written = dt.date(int(m[1]), int(m[2]), int(m[3])).toordinal()
-        except ValueError:
-            pass
-        else:
-            return written, written if _ON_ITS_DAY.fullmatch(text, m.end()) else written + 1
-    w = _ISO_WEEK.fullmatch(text[:10])
-    if w is None:
+        last = stamp.instant() + (OVER_PRECISE_US if stamp.over_precise else 0)
+        return stamp.date.toordinal(), last // US_PER_DAY + 1
+    readings = [
+        (start.toordinal(), start.toordinal() + (0 if _TIME_ON_THE_DAY.fullmatch(text, end) else 1))
+        for start, end in dates_at_start(text)
+    ]
+    if not readings:
         return None
-    try:
-        week = dt.date.fromisocalendar(int(w[1]), int(w[3]), int(w[4] or 7)).toordinal()
-    except (ValueError, OverflowError):
-        return None
-    return week, week
+    return max(named for named, _ in readings), max(last for _, last in readings)
 
 
 class DatedGuard:
