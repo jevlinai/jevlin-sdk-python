@@ -54,9 +54,9 @@ _TIME_ON_THE_DAY = re.compile(
 )
 
 # What counts as a digit in a time after a date: an ASCII digit or any character outside ASCII, as in the tool layer's
-# filter. Not `\d`, whose set grows with each Unicode version Python ships. A field holding a character outside ASCII
-# is out of range.
-_DIGIT_LIKE = r"(?:[0-9]|[^\x00-\x7f])"
+# filter, written as one class (no ASCII character but a digit). Not `\d`, whose set grows with each Unicode version
+# Python ships. A field holding a character outside ASCII is out of range.
+_DIGIT_LIKE = r"[^\x00-\x2f\x3a-\x7f]"
 # A time after a date, in the shapes the day check reads as one (`_TIME_ON_THE_DAY` above, `timeutil._STAMP`), with
 # any two digits (`_DIGIT_LIKE`, written # below) in each field, so that a field out of range is found whatever
 # follows the time:

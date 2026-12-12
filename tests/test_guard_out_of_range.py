@@ -193,6 +193,7 @@ class OutOfRangeTableTests(unittest.TestCase):
             "2026-0315" + "5" * n,
             "2026-02-28T48:00 " + "x" * n,
             "2026-02-28T48:00:00." + "9" * n + " x",
+            "2026-02-28T12:00:00." + "\uff15" * n,
         ]
         for text in texts:
             with self.subTest(text=text[:30]):
