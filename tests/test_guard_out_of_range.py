@@ -62,9 +62,22 @@ ROWS: list[tuple[str, str]] = [
     ("2026-02-28T12:00:00-23:59:60", OUT_OF_RANGE),
     ("2026-02-28 12:00 +05:00", ACCEPTED),
     ("2026-02-28 12:00 -24:00", OUT_OF_RANGE),
-    # a time out of range, then a zone name or a note
+    # a time out of range, whatever follows it
     ("2026-02-28T48:00 EST", OUT_OF_RANGE),
+    ("2026-02-28T48:00EST", OUT_OF_RANGE),
+    ("2026-02-28T48:00Z.", OUT_OF_RANGE),
+    ("2026-02-28T48:00Z,", OUT_OF_RANGE),
+    ("2026-02-28 48:00;", OUT_OF_RANGE),
+    ("2026-02-28T48:00(updated)", OUT_OF_RANGE),
     ("2026-02-28T25:00:00Z (updated)", OUT_OF_RANGE),
+    ("2026-02-28T12:00Z.", ACCEPTED),
+    ("2026-02-28T12:00:00Z, updated", ACCEPTED),
+    # a character outside ASCII where a time has a digit: out of range
+    ("2026-02-28T\u0664\u0668:00", OUT_OF_RANGE),  # Arabic-Indic 48
+    ("2026-02-28T\uff14\uff18:00", OUT_OF_RANGE),  # fullwidth 48
+    ("2026-02-28T12:\u0660\u0660", OUT_OF_RANGE),
+    ("2026-02-28T12:00:00.\u0665Z", OUT_OF_RANGE),
+    ("2026-02-28T12:00+\u0660\u0665:00", OUT_OF_RANGE),
     # a date followed directly by a digit, in each form
     ("2026-02-28", ACCEPTED),
     ("2026-02-280", OUT_OF_RANGE),
@@ -88,6 +101,12 @@ ROWS: list[tuple[str, str]] = [
     ("2026-02-28 (updated)", ACCEPTED),
     ("2026-02-28 2pm", ACCEPTED),
     ("2026-02-28 12:30pm", ACCEPTED),
+    ("2026-02-28 10:30am", ACCEPTED),
+    ("2026-03-01 10:30am", MAY_BE_AFTER),  # as before: on 1 or 2 March
+    # a character outside ASCII right after a date is not a digit
+    ("2026-02-28\uff08\u571f\uff09", ACCEPTED),  # (Sat), in fullwidth parentheses
+    ("2026-03-01\uff08\u65e5\uff09", MAY_BE_AFTER),  # (Sun): as before
+    ("2026-02-28\u0665", ACCEPTED),
     ("2026-02-28 2026-03-05", ACCEPTED),  # a second date
     ("2026-02-28/2026-03-05", ACCEPTED),
     ("2026-02-28 to 2026-03-05", ACCEPTED),

@@ -50,9 +50,9 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026-02-30T11:00:00Z", LEFT_OUT),  # a day that does not exist
     ("2026-03-01T11:00:00+24:00", STOPPED),  # an offset out of range
     ("2026-03-01T1\u0661:00:00Z", STOPPED),  # a digit that is not ASCII
-    ("2026-02-28T1\u0661:00:00Z", LEFT_OUT),
+    ("2026-02-28T1\u0661:00:00Z", STOPPED),  # outside ASCII in a time: the guard refuses it on any day
     ("\u0662\u0660\u0662\u0666-02-28T11:00:00Z", LEFT_OUT),
-    ("2026-02-28T1\U0001ccf1:00:00Z", LEFT_OUT),  # a digit added in Unicode 16
+    ("2026-02-28T1\U0001ccf1:00:00Z", STOPPED),  # a digit added in Unicode 16
     ("2026-02-28_20:00:00-05:00", LEFT_OUT),  # another separator
     ("2026-02-28\xa020:00:00-05:00", LEFT_OUT),
     ("2026-03-01T11:00:00 +01:00", LEFT_OUT),  # a space before the offset: on its own day, so the guard accepts it
@@ -128,7 +128,7 @@ MIDNIGHT_TABLE: list[tuple[str | None, str]] = [
     ("2026-02-28T13Z", LEFT_OUT),
     ("2026-02-28T24:00:00Z", LEFT_OUT),
     ("2026-02-28T23:59:60Z", LEFT_OUT),
-    ("2026-02-28T\U0001ccf2\U0001ccf0:00:00-05:00", LEFT_OUT),  # digits added in Unicode 16
+    ("2026-02-28T\U0001ccf2\U0001ccf0:00:00-05:00", STOPPED),  # digits added in Unicode 16
     ("2026W097T01:00Z", LEFT_OUT),
     ("2026-02-28_20:00:00-05:00", LEFT_OUT),
     # date-only in the week forms: the cutoff's day is left out at a midnight cutoff

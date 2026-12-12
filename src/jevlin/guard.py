@@ -53,22 +53,24 @@ _TIME_ON_THE_DAY = re.compile(
     r"(?:[Zz]| ?UTC| ?GMT| ?\+[0-9:.,]*)?"
 )
 
+# What counts as a digit in a time after a date: an ASCII digit or any character outside ASCII, as in the tool layer's
+# filter. Not `\d`, whose set grows with each Unicode version Python ships. A field holding a character outside ASCII
+# is out of range.
+_DIGIT_LIKE = r"(?:[0-9]|[^\x00-\x7f])"
 # A time after a date, in the shapes the day check reads as one (`_TIME_ON_THE_DAY` above, `timeutil._STAMP`), with
-# any two ASCII digits in each field, so that a field out of range can be found:
-# - T or t and an hour, then optionally minutes and seconds, with or without colons; or a space and hh:mm, then
-#   optionally seconds (after a space, a bare number may be a year or a count, not a time);
+# any two digits (`_DIGIT_LIKE`, written # below) in each field, so that a field out of range is found whatever
+# follows the time:
+# - T or t and an hour, then optionally minutes and seconds, with or without colons; or a space and hh:mm with an
+#   ASCII hour, then optionally seconds (after a space, a bare number may be a year or a count, not a time);
 # - then optionally a fraction, and a zone: Z, z, UTC, GMT, or a sign and an offset (hh, hh:mm or hhmm, optionally
-#   with seconds and a fraction), each but Z optionally after a space;
-# - then the end of the text or white space.
-# A fraction's digits are never given back (`*+`): what may follow them is not a digit, so giving one back could not
-# make a match, and on a long run of digits it would only take time.
+#   with seconds and a fraction), each but Z optionally after a space.
 _TIME_SHAPED = re.compile(
-    r"(?:[Tt]|(?= [0-9]{2}:) )(?P<hour>[0-9]{2})(?::?(?P<minute>[0-9]{2})(?::?(?P<second>[0-9]{2}))?)?"
-    r"(?:[.,](?P<fraction>[0-9]*+))?"
-    r"(?:[Zz]| ?UTC| ?GMT"
-    r"| ?[+-](?P<off_h>[0-9]{2})(?::?(?P<off_m>[0-9]{2})(?::?(?P<off_s>[0-9]{2}))?)?(?:[.,][0-9]*+)?)?"
-    r"(?=[\t\n\x0b\x0c\r ]|\Z)"
+    (
+        r"(?:[Tt]|(?= [0-9]{2}:) )(?P<hour>##)(?::?(?P<minute>##)(?::?(?P<second>##))?)?(?:[.,](?P<fraction>#*))?"
+        r"(?:[Zz]| ?UTC| ?GMT| ?[+-](?P<off_h>##)(?::?(?P<off_m>##)(?::?(?P<off_s>##))?)?(?:[.,](?P<off_f>#*))?)?"
+    ).replace("#", _DIGIT_LIKE)
 )
+_TIME_FIELDS = ("hour", "minute", "second", "fraction", "off_h", "off_m", "off_s", "off_f")
 _ASCII_DIGIT = re.compile(r"[0-9]")
 
 
@@ -126,9 +128,10 @@ def _out_of_range(raw: object) -> bool:
     (`timeutil.dates_at_start`) is out of range when:
     - an ASCII digit follows it directly: the form ended inside a longer number, so `2026-0315` may be 15 March rather
       than 31 January followed by a 5. A week date's day digit is part of its form (`timeutil._DATE_FORMS`);
-    - a time follows it (`_TIME_SHAPED`) whose hour is above 23 (except 24:00, with zero minutes, seconds and
-      fraction, which is the next day's start), whose minutes are above 59 or seconds above 60 (a leap second), or
-      whose offset has hours above 23, or minutes or seconds above 59.
+    - a time follows it (`_TIME_SHAPED`, whatever follows the time) with a field that holds a character outside
+      ASCII, or whose hour is above 23 (except 24:00, with zero minutes, seconds and fraction, which is the next day's
+      start), whose minutes are above 59 or seconds above 60 (a leap second), or whose offset has hours above 23, or
+      minutes or seconds above 59.
     Text with no date at its start is never out of range."""
     if not isinstance(raw, str):
         return False
@@ -149,6 +152,8 @@ def _runs_out_of_range(text: str, end: int) -> bool:
 
 
 def _fields_out_of_range(time: re.Match[str]) -> bool:
+    if not all((time[name] or "").isascii() for name in _TIME_FIELDS):
+        return True
     hour, minute, second = int(time["hour"]), int(time["minute"] or 0), int(time["second"] or 0)
     fraction: str = time["fraction"] or ""
     start_of_next_day = hour == 24 and minute == 0 and second == 0 and fraction.strip("0") == ""
