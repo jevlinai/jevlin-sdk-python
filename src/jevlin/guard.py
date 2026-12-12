@@ -321,9 +321,20 @@ class DatedGuard:
             raise _refuse("stopped: an undated result came back under undated drop")
         if merged:
             # the page's earliest date: the evidence must agree with it
-            if evidence is DateEvidence.PUBLISHED_BEFORE and (day is None or day >= self._day):
+            read = _day_read(raw) if day is None else None
+            if read is not None:
+                # text `parse_published` cannot read that starts with a date (a basic or week form, a date and more
+                # text ...): judged on its day read, failing closed. Before the cutoff's day only when the last day it
+                # can be on is; on that day only when the day it names and the last day it can be on both are.
+                cutoff_day = self._day.toordinal()
+                before = read[1] < cutoff_day
+                same_day = read[0] == cutoff_day and read[1] == cutoff_day
+            else:
+                before = day is not None and day < self._day
+                same_day = day is not None and day == self._day
+            if evidence is DateEvidence.PUBLISHED_BEFORE and not before:
                 bad = True
-            elif evidence is DateEvidence.SAME_DAY and day != self._day:
+            elif evidence is DateEvidence.SAME_DAY and not same_day:
                 bad = True
             elif evidence is DateEvidence.UNDATED and raw is not None:
                 bad = True
