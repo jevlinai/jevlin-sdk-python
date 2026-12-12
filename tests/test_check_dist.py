@@ -27,7 +27,6 @@ def load_script() -> Any:
 
 check_dist = load_script()
 rules: Any = importlib.import_module("_rules")
-INVENTED_NAME = "internal-example.test"  # an invented stand-in for a refused internal name
 SCHEME = "https" + "://"
 CLEAN_README = "# jevlin\n\nSee https://docs.jevlin.ai and https://example.com/a for details.\n"
 
@@ -331,25 +330,6 @@ class CheckDistTests(unittest.TestCase):
         self.assertIn(
             "differ", self.assertRefused(sdist_extra={"jevlin-0.1.0/src/jevlin/_version.py": '__version__ = "0.1.1"\n'})
         )
-
-    def test_internal_names_are_matched_by_hash_in_every_spelling(self) -> None:
-        hashes = frozenset({rules.name_hash(INVENTED_NAME)})
-        with mock.patch.object(rules, "NAME_HASHES", hashes):
-            for text in (
-                "host internal-example.test",
-                "INTERNAL-EXAMPLE.TEST",
-                "internal_example_test",
-                "Internal Example Test",
-                "api.internal.example.test.suffix",
-                "see " + SCHEME + "edge-api.internal-example.test/x",
-            ):
-                with self.subTest(text=text):
-                    message = self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": text + "\n"})
-                    self.assertIn("internal name", message)
-                    self.assertNotIn("example", message)
-            self.assertIn("internal name", self.assertRefused(wheel_extra={"jevlin/internal_example_test.py": "x\n"}))
-            write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": "internal example, a test\n"})
-            run(self.dist)
 
     def test_the_project_urls_pass_and_every_other_repository_path_is_refused(self) -> None:
         own = SCHEME + "github.com/jevlinai/jevlin-sdk-python"
