@@ -43,12 +43,12 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026-03-01T24:00:00Z", STOPPED),  # 24:00 is the next day
     ("2026-02-28T24:00:00Z", LEFT_OUT),
     ("2026-03-01T25:00:00Z", STOPPED),
-    ("2026-02-28T25:00:00Z", LEFT_OUT),
+    ("2026-02-28T25:00:00Z", STOPPED),  # an hour out of range: the guard refuses it on any day
     ("2026-03-01T11:59:60Z", LEFT_OUT),  # a leap second
     ("2026-02-28T23:59:60Z", LEFT_OUT),
-    ("2026-02-28T11:61:00Z", LEFT_OUT),  # a field out of range
+    ("2026-02-28T11:61:00Z", STOPPED),  # a field out of range
     ("2026-02-30T11:00:00Z", LEFT_OUT),  # a day that does not exist
-    ("2026-03-01T11:00:00+24:00", LEFT_OUT),  # an offset out of range
+    ("2026-03-01T11:00:00+24:00", STOPPED),  # an offset out of range
     ("2026-03-01T1\u0661:00:00Z", STOPPED),  # a digit that is not ASCII
     ("2026-02-28T1\u0661:00:00Z", LEFT_OUT),
     ("\u0662\u0660\u0662\u0666-02-28T11:00:00Z", LEFT_OUT),
@@ -70,6 +70,9 @@ NOON_TABLE: list[tuple[str | None, str]] = [
     ("2026W101T13:00Z", STOPPED),
     ("2026-W10-1T13:00:00Z", STOPPED),
     ("20260302 (updated)", STOPPED_TEXT),
+    # a date followed by more digits: 31 January then a 5, or 15 March
+    ("2026-0315", STOPPED_TEXT),
+    ("2026-0315 (updated)", STOPPED_TEXT),
     # timed values the grammar reads: strictly after the cutoff instant is left out
     ("2026-03-01T12:00:00Z", KEPT),  # an equal instant
     ("2026-03-01T12:00Z", KEPT),
@@ -370,7 +373,7 @@ class GuardDayTests(unittest.TestCase):
             ("2026-03-01T13:00:00 UTC", None),
             ("2026-03-01T23:00:00+0100", None),
             ("2026-03-02T01:00:00+05:00", None),
-            ("2026-02-28T25:00:00Z", None),
+            ("2026-02-28T25:00:00Z", "published text holds a date with a time, offset or digits out of range"),
             ("2026-03-01", None),
             ("2026-03-01Z", None),
             ("spring", None),

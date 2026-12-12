@@ -53,6 +53,24 @@ _TIME_ON_THE_DAY = re.compile(
     r"(?:[Zz]| ?UTC| ?GMT| ?\+[0-9:.,]*)?"
 )
 
+# A time after a date, in the shapes the day check reads as one (`_TIME_ON_THE_DAY` above, `timeutil._STAMP`), with
+# any two ASCII digits in each field, so that a field out of range can be found:
+# - T or t and an hour, then optionally minutes and seconds, with or without colons; or a space and hh:mm, then
+#   optionally seconds (after a space, a bare number may be a year or a count, not a time);
+# - then optionally a fraction, and a zone: Z, z, UTC, GMT, or a sign and an offset (hh, hh:mm or hhmm, optionally
+#   with seconds and a fraction), each but Z optionally after a space;
+# - then the end of the text or white space.
+# A fraction's digits are never given back (`*+`): what may follow them is not a digit, so giving one back could not
+# make a match, and on a long run of digits it would only take time.
+_TIME_SHAPED = re.compile(
+    r"(?:[Tt]|(?= [0-9]{2}:) )(?P<hour>[0-9]{2})(?::?(?P<minute>[0-9]{2})(?::?(?P<second>[0-9]{2}))?)?"
+    r"(?:[.,](?P<fraction>[0-9]*+))?"
+    r"(?:[Zz]| ?UTC| ?GMT"
+    r"| ?[+-](?P<off_h>[0-9]{2})(?::?(?P<off_m>[0-9]{2})(?::?(?P<off_s>[0-9]{2}))?)?(?:[.,][0-9]*+)?)?"
+    r"(?=[\t\n\x0b\x0c\r ]|\Z)"
+)
+_ASCII_DIGIT = re.compile(r"[0-9]")
+
 
 class _DayRead(NamedTuple):
     """What `_day_read` finds in a `published` text, as proleptic Gregorian ordinals, which may lie outside what `date`
@@ -72,7 +90,8 @@ def _day_read(raw: object) -> _DayRead | None:
       is read as UTC, and the earliest is the day before the day written, since it may have been written east of UTC;
     - any other text: each date form that starts it (`timeutil.dates_at_start`) is one reading, with its day D. The
       reading's last day is D when the rest of the text is a time on that day (`_TIME_ON_THE_DAY`), and D + 1
-      otherwise: a time before 24:00 in any zone, west of UTC included, is on D + 1 at the latest. Its earliest is
+      otherwise: a time up to 24:00 in any zone, west of UTC included, is on D + 1 at the latest (text with a time
+      or an offset out of range, or a date followed by more digits, is refused: `_out_of_range`). Its earliest is
       D - 1 when anything follows the date, since a time east of UTC may be on D - 1, and D otherwise. When two forms
       both start the text, the day it names is that of the longest one, the earliest is the earliest any reading
       gives, and the last UTC day is the latest any reading gives."""
@@ -96,6 +115,68 @@ def _day_read(raw: object) -> _DayRead | None:
     earliest = min(start.toordinal() - (1 if end < len(text) else 0) for start, end in found)
     last = max(start.toordinal() + (0 if _TIME_ON_THE_DAY.fullmatch(text, end) else 1) for start, end in found)
     return _DayRead(named, earliest, last)
+
+
+def _out_of_range(raw: object) -> bool:
+    """True for a `published` text where `_day_read`'s bound of D + 1 does not hold: a date followed by a time or an
+    offset with a field out of range, or by more digits. Such text is refused (`DatedGuard.check_response`).
+
+    After surrounding white space is stripped, text that `parse_published`, `timeutil.date_only` (with one trailing Z
+    or z) or `timeutil.read_stamp` reads is never out of range. For other text, each date form that starts it
+    (`timeutil.dates_at_start`) is out of range when:
+    - an ASCII digit follows it directly: the form ended inside a longer number, so `2026-0315` may be 15 March rather
+      than 31 January followed by a 5. A week date's day digit is part of its form (`timeutil._DATE_FORMS`);
+    - a time follows it (`_TIME_SHAPED`) whose hour is above 23 (except 24:00, with zero minutes, seconds and
+      fraction, which is the next day's start), whose minutes are above 59 or seconds above 60 (a leap second), or
+      whose offset has hours above 23, or minutes or seconds above 59.
+    Text with no date at its start is never out of range."""
+    if not isinstance(raw, str):
+        return False
+    text = raw.strip()
+    if not any(_runs_out_of_range(text, end) for _, end in dates_at_start(text)):
+        return False
+    # checked last: on a long text, reading it with the grammar is the slow part
+    unread = parse_published(raw) is None and read_stamp(text) is None
+    return unread and date_only(text[:-1] if text[-1:] in ("Z", "z") else text) is None
+
+
+def _runs_out_of_range(text: str, end: int) -> bool:
+    """`_out_of_range` for the date form that ends at `end`: a digit or an out-of-range time follows it."""
+    if _ASCII_DIGIT.match(text, end) is not None:
+        return True
+    time = _TIME_SHAPED.match(text, end)
+    return time is not None and _fields_out_of_range(time)
+
+
+def _fields_out_of_range(time: re.Match[str]) -> bool:
+    hour, minute, second = int(time["hour"]), int(time["minute"] or 0), int(time["second"] or 0)
+    fraction: str = time["fraction"] or ""
+    start_of_next_day = hour == 24 and minute == 0 and second == 0 and fraction.strip("0") == ""
+    off_hours, off_minutes, off_seconds = int(time["off_h"] or 0), int(time["off_m"] or 0), int(time["off_s"] or 0)
+    return (
+        (hour > 23 and not start_of_next_day)
+        or minute > 59
+        or second > 60
+        or off_hours > 23
+        or off_minutes > 59
+        or off_seconds > 59
+    )
+
+
+def _published_texts(path: str, body: Mapping[str, object]) -> list[object]:
+    """Each `published` the day check reads in a response: a search's citations and merged entries, or a read's
+    pages."""
+    groups: list[object] = []
+    if path == FETCH_PATH:
+        groups.append(body.get("pages"))
+    else:
+        candidates = body.get("candidates")
+        if isinstance(candidates, list):
+            groups.extend(cand.get("citations") for cand in candidates if isinstance(cand, dict))
+        groups.append(body.get("merged"))
+    return [
+        item.get("published") for group in groups if isinstance(group, list) for item in group if isinstance(item, dict)
+    ]
 
 
 def _rebuild_guard(
@@ -217,6 +298,9 @@ class DatedGuard:
             self._check_search(body, request_body.get("undated") == "drop", "as_of" not in request_body)
         else:
             self._check_fetch(body)
+        # last, so that a response refused for another reason keeps that reason
+        if any(_out_of_range(raw) for raw in _published_texts(path, body)):
+            raise _refuse("stopped: a result's published text holds a date with a time, offset or digits out of range")
 
     def _check_search(self, body: Mapping[str, object], drop_undated: bool, key_cutoff: bool) -> None:
         filters = body.get("filters_applied")
