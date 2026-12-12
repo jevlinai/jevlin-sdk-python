@@ -2,6 +2,17 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
+## [0.2.1] - 2026-12-12
+
+### Fixed
+
+- The cutoff check now reads every timestamp it compares with one strict format, the same on every supported Python version. On Python 3.14, some unusual timestamp formats were accepted by the cutoff check; they are now refused. If you use Python 3.14, upgrade.
+- More date forms are now read by the cutoff check: basic dates, and ISO week dates with or without a day (a week alone counts as its last day).
+- A dated answer can now be refused where 0.2.0 accepted it: when a result's `published` starts with a date and continues with text that cannot be read as a time on that day, the guard counts it as on the next day.
+- A timestamp with no time zone is now left out by the tool layer's page filter when it falls within 12 hours before the cutoff, since it may have been written in a zone west of UTC.
+- A `saved_at` with more than six fraction digits, or with a space instead of `T`, is now refused instead of being read to the microsecond (#11).
+- A timed `published` value the check cannot read is now left out on every day, not kept on the cutoff day (#12).
+
 ## [0.2.0] - 2026-12-12
 
 ### Run keys and `jevlin.rl`

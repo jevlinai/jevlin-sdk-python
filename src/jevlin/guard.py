@@ -4,12 +4,25 @@
 SnapshotGuardError; the messages are fixed texts and never hold a key, a header, a body or a server string.
 """
 import datetime as dt
+import re
 from collections.abc import Iterable, Mapping
 from typing import NoReturn
 
 from .errors import SnapshotGuardError
 from .evidence import DateEvidence, lookup_date_evidence
-from .timeutil import parse_cutoff, parse_echo, parse_instant, parse_instant_local, parse_published, utc_day
+from .timeutil import (
+    OVER_PRECISE_US,
+    US_PER_DAY,
+    date_only,
+    dates_at_start,
+    parse_cutoff,
+    parse_echo,
+    parse_instant,
+    parse_published,
+    parse_saved_at,
+    read_stamp,
+    utc_day,
+)
 
 SEARCH_PATH = "/v1/search"
 FETCH_PATH = "/v1/fetch"
@@ -27,14 +40,48 @@ def _refuse(message: str) -> SnapshotGuardError:
     return SnapshotGuardError(message)
 
 
-def _leading_date(raw: object) -> dt.date | None:
-    """The calendar date in the first ten characters of `raw`, or None."""
+# A tail that may follow a date, in text the timestamp pattern cannot read, without moving the value past that date
+# in UTC:
+# - T, t or a space;
+# - an hour from 00 to 23, then optionally minutes (00-59) and seconds (00-60: a leap second is the last second of
+#   its own UTC day), with or without colons, the last of them optionally with a fraction;
+# - then no zone (taken as UTC), Z, z, UTC or GMT, or a + offset (east of UTC, so its UTC time is earlier), each
+#   optionally after a space.
+# Each time it allows is before 24:00 at UTC.
+_TIME_ON_THE_DAY = re.compile(
+    r"[Tt ](?:[01][0-9]|2[0-3])(?::?[0-5][0-9](?::?(?:[0-5][0-9]|60))?)?(?:[.,][0-9]*)?"
+    r"(?:[Zz]| ?UTC| ?GMT| ?\+[0-9:.,]*)?"
+)
+
+
+def _day_read(raw: object) -> tuple[int, int] | None:
+    """For a `published` text: (the day it names, the last UTC day it can be on), both as proleptic Gregorian
+    ordinals, which may lie outside what `date` covers; or None when no date starts it. The second is an upper
+    bound: it is never before the value's actual UTC day, and it comes out the same on every Python version.
+    After surrounding white space is stripped:
+    - a date-only value (`timeutil.date_only`, with one trailing Z or z allowed): its day, twice;
+    - a value `timeutil.read_stamp` reads: the day written, and the UTC day of its instant (2 microseconds later when
+      a fraction had to be shortened);
+    - any other text: each date form that starts it (`timeutil.dates_at_start`) is one reading, with its day D. The
+      reading gives D when the rest of the text is a time on that day (`_TIME_ON_THE_DAY`), and D + 1 otherwise: a
+      time before 24:00 in any zone, west of UTC included, is on D + 1 at the latest. When two forms both start the
+      text, the day it names is that of the longest one, and the last UTC day is the latest any reading gives."""
     if not isinstance(raw, str):
         return None
-    try:
-        return dt.date.fromisoformat(raw[:10])
-    except ValueError:
+    text = raw.strip()
+    day = date_only(text[:-1] if text[-1:] in ("Z", "z") else text)
+    if day is not None:
+        return day.toordinal(), day.toordinal()
+    stamp = read_stamp(text)
+    if stamp is not None:
+        last = stamp.instant() + (OVER_PRECISE_US if stamp.over_precise else 0)
+        return stamp.date.toordinal(), last // US_PER_DAY + 1
+    found = dates_at_start(text)
+    if not found:
         return None
+    named = max(found, key=lambda reading: reading[1])[0].toordinal()
+    last = max(start.toordinal() + (0 if _TIME_ON_THE_DAY.fullmatch(text, end) else 1) for start, end in found)
+    return named, last
 
 
 class DatedGuard:
@@ -47,8 +94,9 @@ class DatedGuard:
     `read_providers={"provider-a", "provider-b"}`.
 
     A copy that was saved after the cutoff is refused whatever the provider: its `saved_at` must not be after the
-    cutoff (a copy saved to the day must have its whole day before the cutoff), must be readable when present,
-    and must be present when the copy's basis is capture, revision, filing or version.
+    cutoff (a copy saved to the day must have its whole day before the cutoff), must be readable when present
+    (RFC 3339 with T or t, seconds with at most six fraction digits, and Z, z or an offset), and must be present when
+    the copy's basis is capture, revision, filing or version.
 
     A guard is read-only once built: assigning or deleting any attribute is an AttributeError, and calling
     `__init__` again is a TypeError, so the cutoff and the UTC day the checks compare against are always derived
@@ -205,7 +253,7 @@ class DatedGuard:
             if isinstance(basis, str) and basis in _PROMISED_BASES:
                 raise _refuse("stopped: a copy has no saved_at though its basis promises one")
             return
-        saved = parse_instant_local(raw)
+        saved = parse_saved_at(raw)
         if saved is None:
             raise _refuse("stopped: a copy's saved_at cannot be read")
         folded = precision.lower() if isinstance(precision, str) and precision.isascii() else precision
@@ -222,18 +270,21 @@ class DatedGuard:
             raise _refuse("stopped: a copy was saved after the cutoff")
 
     def _published_day(self, raw: object) -> dt.date | None:
-        """The UTC day of a `published` text, or None if there is none or it cannot be read. A day after
-        the cutoff's is refused, and so is unreadable text whose first ten characters are a date after it."""
+        """The UTC day of a `published` text, or None if there is none or `parse_published` cannot read it. A day
+        after the cutoff's is refused. So is other text whose day read (`_day_read`: never earlier than its UTC day
+        could be) is after the cutoff's day: no zone, no seconds, "+0000", a leap second, a time the grammar cannot
+        read after a date ..."""
         published = parse_published(raw)
         day = utc_day(published) if published is not None else None
         if day is not None and day > self._day:
             raise _refuse("stopped: a result is published after the cutoff's UTC day")
         if day is None:
-            # text the strict parser cannot read (no zone, no seconds, "+0000", a leap second ...) but that starts
-            # with a calendar date after the cutoff's day is refused too
-            lead = _leading_date(raw)
-            if lead is not None and lead > self._day:
-                raise _refuse("stopped: a result's published text starts with a date after the cutoff's UTC day")
+            read = _day_read(raw)
+            cutoff_day = self._day.toordinal()
+            if read is not None and read[1] > cutoff_day:
+                if read[0] > cutoff_day:
+                    raise _refuse("stopped: a result's published text starts with a date after the cutoff's UTC day")
+                raise _refuse("stopped: a result's published text may be after the cutoff's UTC day")
         return day
 
     def _check_entry(self, entry: object, *, merged: bool, drop_undated: bool) -> None:

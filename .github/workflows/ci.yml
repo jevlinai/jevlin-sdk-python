@@ -80,8 +80,13 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE/.venv/bin/python" - <<'PY'
           import importlib.resources
+          import os
+          import pathlib
+          import tomllib
           import jevlin
-          assert jevlin.__version__ == "0.2.0", jevlin.__version__
+          project = pathlib.Path(os.environ["GITHUB_WORKSPACE"], "pyproject.toml").read_text(encoding="utf-8")
+          version = tomllib.loads(project)["project"]["version"]
+          assert jevlin.__version__ == version, (jevlin.__version__, version)
           assert "site-packages" in jevlin.__file__, jevlin.__file__
           assert (importlib.resources.files("jevlin") / "py.typed").is_file()
           print("installed", jevlin.__version__)

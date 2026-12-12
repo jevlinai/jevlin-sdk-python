@@ -1,11 +1,11 @@
 """The numbers and rules the README states for AsyncClient and the tools are the ones in the code."""
-import datetime as dt
 import inspect
 import pathlib
 import re
 import unittest
 
 import jevlin.aio as aio
+import jevlin.timeutil as timeutil
 import jevlin.tools as tools
 from jevlin import AsyncClient
 from jevlin.tools import DEFAULT_ANSWER_KEY_RULES, ToolSet
@@ -53,8 +53,7 @@ class ToolDocsTests(unittest.TestCase):
     def test_the_cutoff_and_guard_numbers(self) -> None:
         m = re.search(r"A time with more than (\d+) fraction digits is cut to (\d+), .*? dropped from (\d+) microseconds before T", README)
         assert m is not None
-        margin_us = tools._OVER_PRECISE_MARGIN // dt.timedelta(microseconds=1)
-        self.assertEqual((int(m.group(1)), int(m.group(2)), int(m.group(3))), (6, 6, margin_us))
+        self.assertEqual((int(m.group(1)), int(m.group(2)), int(m.group(3))), (6, 6, timeutil.OVER_PRECISE_US))
         m = re.search(r"More than (\d+) wrapped URLs in one URL are excluded", README)
         assert m is not None
         self.assertEqual(int(m.group(1)), tools._EMBEDDED_MAX)

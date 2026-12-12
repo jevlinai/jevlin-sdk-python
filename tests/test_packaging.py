@@ -42,7 +42,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_the_version_in_pyproject_is_the_packages_version(self) -> None:
         self.assertEqual(self.pyproject["project"]["version"], jevlin.__version__)
-        self.assertEqual(jevlin.__version__, "0.2.0")
+        self.assertEqual(jevlin.__version__, "0.2.1")
 
     def test_no_runtime_dependencies_and_the_python_floor(self) -> None:
         project = self.pyproject["project"]
