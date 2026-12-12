@@ -318,10 +318,22 @@ MERGED_DAY_READ_ROWS: list[tuple[str, str, str | None]] = [
     ("2026-02-28 (updated)", "published_before", CONTRADICTS),  # 28 February, or 1 March at the latest
     ("2026-02-27 (updated)", "published_before", None),  # 28 February at the latest
     ("2026-03-01T01:00+05:00", "published_before", None),  # 20:00 on 28 February at UTC
-    # same_day needs both the day the text names and the last day it can be on to be the cutoff's
-    ("2026-02-28 (updated)", "same_day", CONTRADICTS),  # names 28 February
+    # same_day needs both the earliest and the latest day the text can be on to be the cutoff's
+    ("2026-02-28 (updated)", "same_day", CONTRADICTS),  # 28 February or 1 March
     ("2026-03-01T01:00+05:00", "same_day", CONTRADICTS),  # names 1 March, but is on 28 February at UTC
     ("2026-03-01T10:00Z", "same_day", None),
+    ("2026-03-01T10:00", "same_day", CONTRADICTS),  # no zone: it may be on 28 February at UTC
+    # each names 1 March, but is on 28 February at UTC
+    ("20260301T010000+0500", "same_day", CONTRADICTS),
+    ("2026-03-01 01:00 +0500", "same_day", CONTRADICTS),
+    ("2026-060T010000+05", "same_day", CONTRADICTS),
+    ("2026-03-01T04:59:60+05:00", "same_day", CONTRADICTS),
+    # each names 28 February, but is on 1 March at UTC
+    ("2026-02-28T20:00-05:00", "same_day", None),
+    ("2026-02-28T20:00:00-05:00", "same_day", None),
+    # a published the result types read is judged on the day they read, as before
+    ("2026-02-28T23:59:59.9999995Z", "published_before", None),
+    ("2026-03-01T00:00:00.0000001Z", "same_day", None),
     # undated beside any published text is refused, as before
     ("20260227", "undated", CONTRADICTS),
     ("2026-W09-5", "undated", CONTRADICTS),
