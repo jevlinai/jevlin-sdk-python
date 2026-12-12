@@ -60,7 +60,7 @@ METHOD_NAMES = frozenset(
 ) - {"to_wire", "check_request", "check_response", "before", "after", "slot", "step", "reveal", "rules"}
 PLACEHOLDER_HOSTS = frozenset({"example.com", "example.org"})
 _BLOCK = re.compile(r"^(?P<indent>[ \t]*)```python[ \t]*\n(?P<body>.*?)^(?P=indent)```[ \t]*$", re.MULTILINE | re.DOTALL)
-_FENCE_LABEL = re.compile(r"^[ \t]*```([^\s`]*)", re.MULTILINE)
+_FENCED = re.compile(r"^(?P<indent>[ \t]*)```(?P<label>[^\s`]*)[^\n]*\n(?P<body>.*?)^(?P=indent)```[ \t]*$", re.MULTILINE | re.DOTALL)
 _URL = re.compile(r"https?://[^\s\"'`)<>]+", re.IGNORECASE)
 
 
@@ -283,11 +283,14 @@ class DocBlockTests(unittest.TestCase):
         self.assertGreaterEqual(len(python_blocks(README)), 2)
         self.assertGreaterEqual(total, 15)
 
-    def test_code_is_fenced_as_python_so_the_checks_see_it(self) -> None:
+    def test_python_is_fenced_as_python_so_the_checks_see_it(self) -> None:
         for path in DOC_FILES:
-            with self.subTest(file=path.name):
-                labels = set(_FENCE_LABEL.findall(path.read_text(encoding="utf-8")))
-                self.assertLessEqual(labels, {"", "python", "bash", "sh", "json", "text"})
+            for m in _FENCED.finditer(path.read_text(encoding="utf-8")):
+                if m.group("label") == "python":
+                    continue
+                with self.subTest(file=path.name, fence=m.group("label")):
+                    self.assertIn(m.group("label"), {"", "bash", "sh", "json", "text"})
+                    self.assertNotRegex(m.group("body"), r"(?m)^\s*(?:from|import)\s|jevlin\.|[A-Za-z_]\(")
 
     def test_every_keyword_a_block_passes_is_in_the_real_signature(self) -> None:
         checked: set[str] = set()
