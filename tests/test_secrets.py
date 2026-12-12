@@ -1,4 +1,6 @@
-"""The key is never exposed: not in reprs, logs, exceptions, files, the environment or debug output."""
+"""The key is never exposed: not in reprs, logs, exceptions, files, the environment, debug output or the tool
+layer's observations."""
+import asyncio
 import contextlib
 import copy
 import http.client
@@ -6,16 +8,21 @@ import io
 import json
 import os
 import pickle
+import re
 import ssl
 import tempfile
+import time
 import traceback
 import unittest
 import urllib.error
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from io import BytesIO
+from typing import Any
 from unittest import mock
 
+import jevlin.tools as tools
 from jevlin import (
+    AsyncClient,
     AuthError,
     Client,
     DatedGuard,
@@ -58,6 +65,9 @@ from tests.fakes import (
     status,
     wire,
 )
+from jevlin.client import MIN_SCRUBBED_KEY_LENGTH
+from jevlin.tools import AsyncToolSet, ToolSet
+from tests.tool_fixtures import entry, fetch_reply, page, search_reply
 
 class RedactionTests(unittest.TestCase):
     def test_the_client_and_secret_show_no_part_of_the_key(self) -> None:
@@ -460,6 +470,290 @@ class FilesAndEnvironmentTests(unittest.TestCase):
                 os.chdir(old)
             self.assertEqual(os.listdir(tmp), [])
         self.assertFalse(any(SENTINEL in v for v in os.environ.values()))
+
+
+
+# ---------------------------------------------------------------------------------------------- the tool layer
+# Every assertion below that compares text holding a copy of the key says only `assertTrue`/`assertFalse` with a fixed
+# message, so that a failure prints no copy.
+
+KEY_LETTERS = re.sub(r"[^a-z0-9]", "", SENTINEL.lower())  # what a copy holds, in order
+PAGE = "https://example.com/"
+A = PAGE + "a"
+
+
+def letters(text: str) -> str:
+    """The ASCII letters and digits of `text`, lowercased, once every `<redacted>` is taken out (so that a key split
+    around one would still show)."""
+    return re.sub(r"[^a-z0-9]", "", text.replace("<redacted>", "").lower())
+
+
+def mixed_case(text: str) -> str:
+    return "".join(c.upper() if i % 2 else c.lower() for i, c in enumerate(text))
+
+
+def key_with(count: int) -> str:
+    """The shortest start of the sentinel with `count` ASCII letters and digits."""
+    return next(SENTINEL[:n] for n in range(len(SENTINEL) + 1) if len(letters(SENTINEL[:n])) == count)
+
+
+# (name, the copy as a page holds it, what an observation shows in its place, whether it fits in a URL to read)
+COPIES: list[tuple[str, str, str, bool]] = [
+    ("exact", SENTINEL, "<redacted>", True),
+    ("upper case", SENTINEL.upper(), "<redacted>", True),
+    ("mixed case", mixed_case(SENTINEL), "<redacted>", True),
+    ("split by dashes", "-".join(SENTINEL), "<redacted>", True),
+    ("split by spaces", " ".join(SENTINEL), "<redacted>", False),
+    ("split by dots", ".".join(SENTINEL), "<redacted>", True),
+    ("split by line ends", SENTINEL[:7] + "\n" + SENTINEL[7:15] + "\r\n" + SENTINEL[15:], "<redacted>", False),
+    # tags with no letter or digit in them; `<b>` holds a letter, which breaks a copy (see NEAR_MISSES)
+    ("split by tags", SENTINEL[:6] + "<!-- -->" + SENTINEL[6:12] + "</>" + SENTINEL[12:], "<redacted>", False),
+    ("wrapped in punctuation", "[(" + SENTINEL.upper() + ")]", "[(<redacted>)]", True),
+    ("twice", SENTINEL.upper() + " and " + "-".join(mixed_case(SENTINEL)), "<redacted> and <redacted>", False),
+]
+
+# (name, text that is not a copy and stays as it is)
+NEAR_MISSES: list[tuple[str, str]] = [
+    ("one character changed", SENTINEL[:11] + "Q" + SENTINEL[12:]),
+    ("the first half", SENTINEL[: len(SENTINEL) // 2]),
+    ("a letter between two key characters", SENTINEL[:12] + "x" + SENTINEL[12:]),
+    ("split by <b>, whose b is a letter", SENTINEL[:6] + "<b>" + SENTINEL[6:]),
+]
+
+
+def search_hit(text: str) -> dict[str, object]:
+    hit = entry(PAGE + text, title="Example " + text + " title")
+    hit["excerpts"] = ["Example snippet " + text + "."]
+    return hit
+
+
+def read_page(text: str) -> dict[str, object]:
+    return page(content="Example text " + text + " more text.", title="Example " + text + " title")
+
+
+def search_fields(text: str) -> dict[str, str]:
+    """A search result's fields from `search_hit(text)`, with the copy shown as `text`."""
+    return {"title": "Example " + text + " title", "url": PAGE + text, "snippet": "Example snippet " + text + "."}
+
+
+def read_fields(text: str, url: str | None) -> dict[str, str]:
+    """A read's fields from `read_page(text)`, with the copy shown as `text`; `url`, if given, the URL shown."""
+    fields = {"title": "Example " + text + " title", "text": "Example text " + text + " more text."}
+    if url is not None:
+        fields["url"] = url
+    return fields
+
+
+def tool_observations(
+    hits: list[dict[str, object]], fetched: dict[str, object], read_url: str, key: str = SENTINEL, **kwargs: Any
+) -> Iterator[tuple[str, Mapping[str, object], Mapping[str, object]]]:
+    """One search answered with `hits` and one read of `read_url` answered with `fetched`, by a `ToolSet` and by an
+    `AsyncToolSet` on a client with `key`: (which, the search's observation, the read's)."""
+
+    def answers() -> FakeTransport:
+        return FakeTransport(search_reply(CUTOFF, *hits), fetch_reply(CUTOFF, fetched))
+
+    sync = ToolSet(Client(BASE_URL, Secret(key), transport=answers(), sleep=FakeSleep()), as_of=CUTOFF, **kwargs)
+    yield "ToolSet", sync.search("q"), sync.read(read_url)
+    tool_set = AsyncToolSet(
+        AsyncClient(BASE_URL, Secret(key), transport=answers(), sleep=FakeSleep()), as_of=CUTOFF, **kwargs
+    )
+
+    async def both() -> tuple[Mapping[str, object], Mapping[str, object]]:
+        return await tool_set.search("q"), await tool_set.read(read_url)
+
+    searched, read = asyncio.run(both())
+    yield "AsyncToolSet", searched, read
+
+
+def read_text(fetched: dict[str, object], read_url: str = A, key: str = SENTINEL, **kwargs: Any) -> str:
+    """The text of one `ToolSet` read answered with `fetched`."""
+    transport = FakeTransport(fetch_reply(CUTOFF, fetched))
+    obs = ToolSet(Client(BASE_URL, Secret(key), transport=transport, sleep=FakeSleep()), as_of=CUTOFF, **kwargs).read(read_url)
+    text = obs["text"]
+    assert isinstance(text, str)
+    return text
+
+
+def only_result(obs: Mapping[str, object]) -> Mapping[str, object]:
+    results = obs["results"]
+    assert isinstance(results, list) and len(results) == 1
+    result = results[0]
+    assert isinstance(result, dict)
+    return result
+
+
+def adversarial(size: int) -> str:
+    """`size` characters that hold no copy of the sentinel but keep a scan busy: prefixes of it that miss only its
+    last character, with long runs of other characters between theirs, without any, and around `<redacted>`; runs
+    of other characters alone; and its first two letters repeated (the scan's fallbacks). It ends with a letter the
+    key does not hold, so no part of a copy is cut at its end."""
+    near = SENTINEL[:-1]
+    sections = (
+        "".join(c + "-._ /" * 12 for c in near) + "z ",
+        "-._ /\n" * 2000,
+        (near.upper() + " ") * 40,
+        "<redacted>".join(near) + "z ",
+        "sr" * 1000 + " ",
+    )
+    text = "".join(sections)
+    text = (text * (size // len(text) + 1))[: size - 2] + "z."
+    assert len(text) == size and KEY_LETTERS not in letters(text)
+    return text
+
+
+def nested(depth: int) -> str:
+    """A copy inside a copy, `depth` times: each level is the sentinel split around the level inside it."""
+    text = SENTINEL.upper()
+    for level in range(depth):
+        cut = 4 + level % 15
+        text = SENTINEL[:cut] + text + SENTINEL[cut:]
+    return text
+
+
+class ToolObservationKeyTests(unittest.TestCase):
+    """A search result's title, URL and snippet, and a read's title, text and URL, show `<redacted>` for every copy of
+    the client's key: its ASCII letters and digits in order, in any case, with only other characters between them."""
+
+    def check_fields(self, where: str, obs: Mapping[str, object], fields: Mapping[str, str]) -> None:
+        for field, want in fields.items():
+            self.assertTrue(obs[field] == want, f"{where}: {field}")
+
+    def check_no_copy(self, where: str, *observations: Mapping[str, object]) -> None:
+        def strings(value: object) -> Iterator[str]:
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, Mapping):
+                for k, v in value.items():
+                    yield from strings(k)
+                    yield from strings(v)
+            elif isinstance(value, list):
+                for v in value:
+                    yield from strings(v)
+
+        for obs in observations:
+            for text in strings(obs):
+                self.assertFalse(KEY_LETTERS in letters(text), where)
+                self.assertFalse(has_part(text), where)
+
+    def test_every_copy_becomes_redacted_in_every_field(self) -> None:
+        for name, copy_, shown, fits_url in COPIES:
+            read_url = PAGE + copy_ if fits_url else A
+            seen = list(tool_observations([search_hit(copy_)], read_page(copy_), read_url))
+            for which, searched, read in seen:
+                with self.subTest(copy=name, tools=which):
+                    result = only_result(searched)
+                    self.assertEqual(sorted(result), ["date", "ref", "snippet", "title", "url"])
+                    self.assertEqual(sorted(read), ["read_id", "ref", "status", "text", "title", "url"])
+                    self.assertEqual((searched["status"], read["status"]), ("ok", "ok"))
+                    self.check_fields(name, result, search_fields(shown))
+                    self.check_fields(name, read, read_fields(shown, PAGE + shown if fits_url else A))
+                    self.check_no_copy(name, searched, read)
+            # the same observations, byte for byte, from both tool sets
+            self.assertTrue(seen[0][1:] == seen[1][1:], name)
+
+    def test_near_misses_stay(self) -> None:
+        for name, text in NEAR_MISSES:
+            self.assertFalse(KEY_LETTERS in letters(text), name)
+            for which, searched, read in tool_observations([search_hit(text)], read_page(text), PAGE + text):
+                with self.subTest(near_miss=name, tools=which):
+                    self.check_fields(name, only_result(searched), search_fields(text))
+                    self.check_fields(name, read, read_fields(text, PAGE + text))
+                    self.assertFalse("<redacted>" in json.dumps([searched, read]), name)
+
+    def test_a_key_under_the_minimum_length_is_not_looked_for(self) -> None:
+        self.assertEqual(MIN_SCRUBBED_KEY_LENGTH, 16)
+        for count in (MIN_SCRUBBED_KEY_LENGTH - 1, MIN_SCRUBBED_KEY_LENGTH):
+            key = key_with(count)
+            copy_ = key.upper()  # not the exact key, which the client's own scrub would replace
+            shown = copy_ if count < MIN_SCRUBBED_KEY_LENGTH else "<redacted>"
+            hits = [search_hit(copy_)]
+            for which, searched, read in tool_observations(hits, read_page(copy_), PAGE + copy_, key=key):
+                with self.subTest(letters_and_digits=count, tools=which):
+                    self.check_fields(f"{count}", only_result(searched), search_fields(shown))
+                    self.check_fields(f"{count}", read, read_fields(shown, PAGE + shown))
+            with self.subTest(letters_and_digits=count, where="the end of a read's text"):
+                end = read_text(page(content="Example text " + copy_[:-2]), key=key)
+                self.assertTrue(end == "Example text " + (copy_[:-2] if shown == copy_ else shown), f"{count}")
+
+    def test_a_copy_across_the_read_chars_cut_is_redacted_before_the_cut(self) -> None:
+        start = "Example text "
+        whole = start + "<redacted> more text."
+        copy_ = SENTINEL.upper()
+        for read_chars in range(len(start) + 1, len(start) + len(copy_) + 1):
+            with self.subTest(read_chars=read_chars):
+                text = read_text(page(content=start + copy_ + " more text."), read_chars=read_chars)
+                self.assertTrue(text == whole[:read_chars], f"cut at {read_chars}")
+                self.assertFalse(has_part(text) or KEY_LETTERS[: tools._CUT_PART_MIN] in letters(text), f"{read_chars}")
+
+    def test_a_read_text_that_ends_inside_a_copy_loses_that_part(self) -> None:
+        # the service cuts a page's text at the characters the request asks for, which may fall inside a copy
+        copy_ = SENTINEL.upper()
+        for end in range(1, len(copy_)):
+            part = copy_[:end]
+            held = len(letters(part))
+            with self.subTest(letters_and_digits=held, characters=end):
+                text = read_text(page(content="Example text " + part, title="Example " + part))
+                if held >= tools._CUT_PART_MIN:
+                    after = part[len(part.rstrip("-")) :]  # the characters after the part's last key character stay
+                    self.assertTrue(text == "Example text <redacted>" + after, f"{end}")
+                else:
+                    self.assertTrue(text == "Example text " + part, f"{end}")
+        self.assertTrue(read_text(page(content="Example text " + copy_[:9] + " -")) == "Example text <redacted> -")
+        # longer than the characters asked for: cut there first, as the service would have
+        longer = "x" * 1990 + copy_
+        self.assertTrue(read_text(page(content=longer), read_chars=1000) == "x" * 1000)
+        self.assertTrue(read_text(page(content="y" * 995 + copy_), read_chars=1000) == "y" * 995 + "<reda")
+
+    def test_overlapping_and_nested_copies(self) -> None:
+        key = tools._key_letters(Client(BASE_URL, Secret(SENTINEL), transport=FakeTransport()))
+        self.assertTrue(key == KEY_LETTERS)
+        # copies sharing characters (a key that starts and ends alike) become one <redacted>
+        bordered = "abcabcab" * 2
+        self.assertEqual(tools._fallbacks(bordered)[-1], 8)
+        self.assertEqual(tools._redact_key("a " + bordered[:12] + " b", bordered), "a " + bordered[:12] + " b")
+        self.assertEqual(tools._redact_key("a " + bordered + "-" + bordered[8:] + " b", bordered), "a <redacted> b")
+        self.assertEqual(tools._redact_key("x " + "ab" * 10 + " y", "ab" * 8), "x <redacted> y")
+        self.assertEqual(tools._redact_key("x " + "ab" * 8 + "." + "ab" * 8 + " y", "ab" * 8), "x <redacted> y")
+        self.assertEqual(tools._redact_key("x " + "ab" * 8 + " z " + "ab" * 8, "ab" * 8), "x <redacted> z <redacted>")
+        # a copy split around a copy of itself, already redacted or not
+        around = SENTINEL[:9] + "<redacted>" + SENTINEL[9:]
+        self.assertTrue(tools._redact_key("Example " + around + " text.", key) == "Example <redacted> text.")
+        self.assertTrue(tools._redact_key("Example " + nested(2) + " text.", key) == "Example <redacted> text.")
+        # deeper than the reads allow: the whole text
+        self.assertEqual(tools._KEY_ROUNDS, 4)
+        self.assertTrue(tools._redact_key("Example " + nested(3) + " text.", key) == "<redacted>")
+        self.assertTrue(read_text(page(content="Example " + nested(3) + " text.")) == "<redacted>")
+
+    def test_no_frame_of_an_error_raised_while_building_an_observation_holds_the_key(self) -> None:
+        # the key's letters stay inside the redaction's own frames, which have returned by then
+        searched = FakeTransport(search_reply(CUTOFF, search_hit("example")))
+        read = FakeTransport(fetch_reply(CUTOFF, read_page("example")))
+        paths: list[tuple[str, str, Callable[[], object]]] = [
+            ("search", "_day", lambda: ToolSet(make_client(searched), as_of=CUTOFF).search("q")),
+            ("read", "after_cutoff", lambda: ToolSet(make_client(read), as_of=CUTOFF).read(A)),
+        ]
+        for name, step, call in paths:
+            with self.subTest(name):
+                with mock.patch.object(tools, step, side_effect=RuntimeError("stopped")):
+                    exc = raised(call)
+                self.assertIsInstance(exc, RuntimeError)
+                text = rendered_with_locals(exc)
+                self.assertIn("self = ToolSet(", text)  # the locals really were rendered
+                self.assertFalse(has_part(text) or KEY_LETTERS in letters(text), name)
+
+    def test_an_adversarial_text_of_read_chars_takes_well_under_a_second(self) -> None:
+        size = tools._READ_CHARS_LIMIT
+        self.assertEqual(size, 50_000)
+        texts = {"near misses": adversarial(size), "nested copies": ("Example " + nested(4000))[:size]}
+        self.assertEqual([len(t) for t in texts.values()], [size, size])
+        for name, text in texts.items():
+            with self.subTest(name):
+                began = time.perf_counter()
+                shown = read_text(page(content=text), read_chars=size)
+                elapsed = time.perf_counter() - began
+                self.assertTrue(shown == (text if name == "near misses" else "<redacted>"), name)
+                self.assertLess(elapsed, 1.0)
 
 
 if __name__ == "__main__":
