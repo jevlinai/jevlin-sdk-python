@@ -78,6 +78,14 @@ ROWS: list[tuple[str, str]] = [
     ("2026-02-28T12:\u0660\u0660", OUT_OF_RANGE),
     ("2026-02-28T12:00:00.\u0665Z", OUT_OF_RANGE),
     ("2026-02-28T12:00+\u0660\u0665:00", OUT_OF_RANGE),
+    ("2026-02-28T12:00:\u0665\u0665", OUT_OF_RANGE),
+    # but not glued to minutes or seconds written without a colon: that is text after a time, not a digit
+    ("2026-02-28 10:30\uff08\u6708\uff09", ACCEPTED),  # (Mon), in fullwidth parentheses
+    ("2026-02-28T10:30\uff08\u6708\uff09", ACCEPTED),
+    ("2026-02-28T12:00\u914d\u4fe1", ACCEPTED),  # "delivered"
+    ("2026-02-28T10\uff08\u6708\uff09", ACCEPTED),
+    ("2026-02-28T12:00:00\u914d\u4fe1", ACCEPTED),
+    ("2026-02-28T12:00+09\uff08\u65e5\u672c\uff09", ACCEPTED),  # (Japan) after an offset's hours
     # a date followed directly by a digit, in each form
     ("2026-02-28", ACCEPTED),
     ("2026-02-280", OUT_OF_RANGE),
@@ -101,6 +109,7 @@ ROWS: list[tuple[str, str]] = [
     ("2026-02-28 (updated)", ACCEPTED),
     ("2026-02-28 2pm", ACCEPTED),
     ("2026-02-28 12:30pm", ACCEPTED),
+    ("2026-02-28 12:00 -30% off", OUT_OF_RANGE),  # a note, read as a time and an offset of -30 hours
     ("2026-02-28 10:30am", ACCEPTED),
     ("2026-03-01 10:30am", MAY_BE_AFTER),  # as before: on 1 or 2 March
     # a character outside ASCII right after a date is not a digit

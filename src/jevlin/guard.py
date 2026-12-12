@@ -57,18 +57,24 @@ _TIME_ON_THE_DAY = re.compile(
 # filter, written as one class (no ASCII character but a digit). Not `\d`, whose set grows with each Unicode version
 # Python ships. A field holding a character outside ASCII is out of range.
 _DIGIT_LIKE = r"[^\x00-\x2f\x3a-\x7f]"
+# A field of a time: two `_DIGIT_LIKE` right after T, a colon or a sign, and two ASCII digits otherwise. Minutes and
+# seconds written without a colon are ASCII only, so text glued to a time, as in `10:30（月）`, is not read as its
+# seconds. A fraction, after its decimal point, is read in `_DIGIT_LIKE`.
+_FIELD = "(?:(?<=[Tt:+-])" + _DIGIT_LIKE * 2 + "|[0-9]{2})"
 # A time after a date, in the shapes the day check reads as one (`_TIME_ON_THE_DAY` above, `timeutil._STAMP`), with
-# any two digits (`_DIGIT_LIKE`, written # below) in each field, so that a field out of range is found whatever
-# follows the time:
+# any digits (`_FIELD`, written F below; `_DIGIT_LIKE` in a fraction, written #) in each field, so that a field out of
+# range is found whatever follows the time:
 # - T or t and an hour, then optionally minutes and seconds, with or without colons; or a space and hh:mm with an
 #   ASCII hour, then optionally seconds (after a space, a bare number may be a year or a count, not a time);
 # - then optionally a fraction, and a zone: Z, z, UTC, GMT, or a sign and an offset (hh, hh:mm or hhmm, optionally
 #   with seconds and a fraction), each but Z optionally after a space.
 _TIME_SHAPED = re.compile(
     (
-        r"(?:[Tt]|(?= [0-9]{2}:) )(?P<hour>##)(?::?(?P<minute>##)(?::?(?P<second>##))?)?(?:[.,](?P<fraction>#*))?"
-        r"(?:[Zz]| ?UTC| ?GMT| ?[+-](?P<off_h>##)(?::?(?P<off_m>##)(?::?(?P<off_s>##))?)?(?:[.,](?P<off_f>#*))?)?"
-    ).replace("#", _DIGIT_LIKE)
+        r"(?:[Tt]|(?= [0-9]{2}:) )(?P<hour>F)(?::?(?P<minute>F)(?::?(?P<second>F))?)?(?:[.,](?P<fraction>#*))?"
+        r"(?:[Zz]| ?UTC| ?GMT| ?[+-](?P<off_h>F)(?::?(?P<off_m>F)(?::?(?P<off_s>F))?)?(?:[.,](?P<off_f>#*))?)?"
+    )
+    .replace("F", _FIELD)
+    .replace("#", _DIGIT_LIKE)
 )
 _TIME_FIELDS = ("hour", "minute", "second", "fraction", "off_h", "off_m", "off_s", "off_f")
 _ASCII_DIGIT = re.compile(r"[0-9]")
