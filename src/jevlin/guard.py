@@ -6,7 +6,7 @@ SnapshotGuardError; the messages are fixed texts and never hold a key, a header,
 import datetime as dt
 import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import NoReturn
+from typing import NamedTuple, NoReturn
 
 from .errors import SnapshotGuardError
 from .evidence import DateEvidence, lookup_date_evidence
@@ -32,7 +32,7 @@ SEARCH_FIELDS = frozenset({"query", "as_of", "undated", "tier", "providers", "ma
 FETCH_FIELDS = frozenset({"pages", "as_of", "max_chars", "offset", "rollout", "use"})
 _ALLOWED = {SEARCH_PATH: SEARCH_FIELDS, FETCH_PATH: FETCH_FIELDS}
 
-# a copy basis that promises a `saved_at`: a page or citation on one of these without it is refused
+# a copy basis that promises a `saved_at`: a page, citation or merged entry on one of these without it is refused
 _PROMISED_BASES = frozenset({"capture", "revision", "filing", "version"})
 
 
@@ -54,34 +54,48 @@ _TIME_ON_THE_DAY = re.compile(
 )
 
 
-def _day_read(raw: object) -> tuple[int, int] | None:
-    """For a `published` text: (the day it names, the last UTC day it can be on), both as proleptic Gregorian
-    ordinals, which may lie outside what `date` covers; or None when no date starts it. The second is an upper
-    bound: it is never before the value's actual UTC day, and it comes out the same on every Python version.
-    After surrounding white space is stripped:
-    - a date-only value (`timeutil.date_only`, with one trailing Z or z allowed): its day, twice;
-    - a value `timeutil.read_stamp` reads: the day written, and the UTC day of its instant (2 microseconds later when
-      a fraction had to be shortened);
+class _DayRead(NamedTuple):
+    """What `_day_read` finds in a `published` text, as proleptic Gregorian ordinals, which may lie outside what `date`
+    covers. Each comes out the same on every Python version."""
+
+    named: int  # the day the text names
+    earliest: int  # a lower bound: never after the value's actual UTC day
+    latest: int  # an upper bound: never before the value's actual UTC day
+
+
+def _day_read(raw: object) -> _DayRead | None:
+    """For a `published` text: the day it names, and the earliest and the last UTC day it can be on; or None when no
+    date starts it. After surrounding white space is stripped:
+    - a date-only value (`timeutil.date_only`, with one trailing Z or z allowed): its day, three times;
+    - a value `timeutil.read_stamp` reads: the day written, and the UTC day of its instant, taken 2 microseconds
+      earlier for the earliest and 2 later for the last when a fraction had to be shortened. With no zone the instant
+      is read as UTC, and the earliest is the day before the day written, since it may have been written east of UTC;
     - any other text: each date form that starts it (`timeutil.dates_at_start`) is one reading, with its day D. The
-      reading gives D when the rest of the text is a time on that day (`_TIME_ON_THE_DAY`), and D + 1 otherwise: a
-      time before 24:00 in any zone, west of UTC included, is on D + 1 at the latest. When two forms both start the
-      text, the day it names is that of the longest one, and the last UTC day is the latest any reading gives."""
+      reading's last day is D when the rest of the text is a time on that day (`_TIME_ON_THE_DAY`), and D + 1
+      otherwise: a time before 24:00 in any zone, west of UTC included, is on D + 1 at the latest. Its earliest is
+      D - 1 when anything follows the date, since a time east of UTC may be on D - 1, and D otherwise. When two forms
+      both start the text, the day it names is that of the longest one, the earliest is the earliest any reading
+      gives, and the last UTC day is the latest any reading gives."""
     if not isinstance(raw, str):
         return None
     text = raw.strip()
     day = date_only(text[:-1] if text[-1:] in ("Z", "z") else text)
     if day is not None:
-        return day.toordinal(), day.toordinal()
+        return _DayRead(day.toordinal(), day.toordinal(), day.toordinal())
     stamp = read_stamp(text)
     if stamp is not None:
-        last = stamp.instant() + (OVER_PRECISE_US if stamp.over_precise else 0)
-        return stamp.date.toordinal(), last // US_PER_DAY + 1
+        instant = stamp.instant()
+        slack = OVER_PRECISE_US if stamp.over_precise else 0
+        written = stamp.date.toordinal()
+        earliest = written - 1 if stamp.offset_us is None else (instant - slack) // US_PER_DAY + 1
+        return _DayRead(written, earliest, (instant + slack) // US_PER_DAY + 1)
     found = dates_at_start(text)
     if not found:
         return None
     named = max(found, key=lambda reading: reading[1])[0].toordinal()
+    earliest = min(start.toordinal() - (1 if end < len(text) else 0) for start, end in found)
     last = max(start.toordinal() + (0 if _TIME_ON_THE_DAY.fullmatch(text, end) else 1) for start, end in found)
-    return named, last
+    return _DayRead(named, earliest, last)
 
 
 def _rebuild_guard(
@@ -242,7 +256,8 @@ class DatedGuard:
             for entry in merged:
                 self._check_entry(entry, merged=True, drop_undated=drop_undated)
                 if isinstance(entry, dict):
-                    self._check_saved(entry, None, None)
+                    # a merged entry's own basis and precision, as a read page's
+                    self._check_saved(entry, entry.get("saved_basis"), entry.get("saved_precision"))
 
     @staticmethod
     def _providers_within(value: object, allowed: frozenset[str]) -> bool:
@@ -302,8 +317,8 @@ class DatedGuard:
         if day is None:
             read = _day_read(raw)
             cutoff_day = self._day.toordinal()
-            if read is not None and read[1] > cutoff_day:
-                if read[0] > cutoff_day:
+            if read is not None and read.latest > cutoff_day:
+                if read.named > cutoff_day:
                     raise _refuse("stopped: a result's published text starts with a date after the cutoff's UTC day")
                 raise _refuse("stopped: a result's published text may be after the cutoff's UTC day")
         return day
@@ -320,9 +335,20 @@ class DatedGuard:
             raise _refuse("stopped: an undated result came back under undated drop")
         if merged:
             # the page's earliest date: the evidence must agree with it
-            if evidence is DateEvidence.PUBLISHED_BEFORE and (day is None or day >= self._day):
+            read = _day_read(raw) if day is None else None
+            if read is not None:
+                # text `parse_published` cannot read that starts with a date (a basic or week form, a date and more
+                # text ...): judged on its day read, failing closed. Before the cutoff's UTC day only when the last day
+                # it can be on is; on that day only when the earliest and the last day it can be on both are.
+                cutoff_day = self._day.toordinal()
+                before = read.latest < cutoff_day
+                same_day = read.earliest == cutoff_day and read.latest == cutoff_day
+            else:
+                before = day is not None and day < self._day
+                same_day = day is not None and day == self._day
+            if evidence is DateEvidence.PUBLISHED_BEFORE and not before:
                 bad = True
-            elif evidence is DateEvidence.SAME_DAY and day != self._day:
+            elif evidence is DateEvidence.SAME_DAY and not same_day:
                 bad = True
             elif evidence is DateEvidence.UNDATED and raw is not None:
                 bad = True

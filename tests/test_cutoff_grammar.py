@@ -236,79 +236,92 @@ def _day(y: int, m: int, d: int) -> int:
     return dt.date(y, m, d).toordinal()
 
 
-# (published, the day it is written on, the latest UTC day it can fall on): the guard's day read, as ordinals
-DAY_TABLE: list[tuple[object, int | None, int | None]] = [
+# (published, the day it is written on, the earliest and the latest UTC day it can fall on): the guard's day read,
+# as ordinals
+DAY_TABLE: list[tuple[object, int | None, int | None, int | None]] = [
     # date-only: that day
-    ("2026-03-01", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-03-01Z", _day(2026, 3, 1), _day(2026, 3, 1)),
-    (" 2026-03-01\n", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026/03/02", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("20260302", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-W10-1", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026W101", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-W10", _day(2026, 3, 8), _day(2026, 3, 8)),  # a week alone is its last day
-    ("2026W10", _day(2026, 3, 8), _day(2026, 3, 8)),
-    ("2026-061", _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-03-01", _day(2026, 3, 1), _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026-03-01Z", _day(2026, 3, 1), _day(2026, 3, 1), _day(2026, 3, 1)),
+    (" 2026-03-01\n", _day(2026, 3, 1), _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026/03/02", _day(2026, 3, 2), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("20260302", _day(2026, 3, 2), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-W10-1", _day(2026, 3, 2), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026W101", _day(2026, 3, 2), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-W10", _day(2026, 3, 8), _day(2026, 3, 8), _day(2026, 3, 8)),  # a week alone is its last day
+    ("2026W10", _day(2026, 3, 8), _day(2026, 3, 8), _day(2026, 3, 8)),
+    ("2026-061", _day(2026, 3, 2), _day(2026, 3, 2), _day(2026, 3, 2)),
     # the grammar: the UTC day of the instant
-    ("2026-03-01T23:30:00-05:00", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T23:30-05:00", _day(2026, 3, 1), _day(2026, 3, 2)),  # no seconds
-    ("2026-03-01T23:00:00-0500", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T23:00:00-05", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-02T01:00:00+05:00", _day(2026, 3, 2), _day(2026, 3, 1)),
-    ("2026-03-01T10:00:00", _day(2026, 3, 1), _day(2026, 3, 1)),  # no zone reads as UTC
-    ("2026-03-01 23:59:59.999999Z", _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026-03-01T23:30:00-05:00", _day(2026, 3, 1), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-03-01T23:30-05:00", _day(2026, 3, 1), _day(2026, 3, 2), _day(2026, 3, 2)),  # no seconds
+    ("2026-03-01T23:00:00-0500", _day(2026, 3, 1), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-03-01T23:00:00-05", _day(2026, 3, 1), _day(2026, 3, 2), _day(2026, 3, 2)),
+    ("2026-03-02T01:00:00+05:00", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026-03-01T10:00:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),  # no zone reads as UTC
+    ("2026-03-01 23:59:59.999999Z", _day(2026, 3, 1), _day(2026, 3, 1), _day(2026, 3, 1)),
     # over-precise near midnight: counted 2 microseconds later (written, this one is exactly 2 March 00:00Z)
-    ("2026-03-01T23:59:59.9999999-00:00:00.0000001", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T23:59:59.9999970Z", _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026-03-01T23:59:59.9999999-00:00:00.0000001", _day(2026, 3, 1), _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-03-01T23:59:59.9999970Z", _day(2026, 3, 1), _day(2026, 3, 1), _day(2026, 3, 1)),
+    # an offset east of UTC whose fraction was shortened: the moment may be up to 1 microsecond before the one read
+    ("2026-03-01T00:00:00+00:00:00.0000009", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    # on the day before at UTC, though they name 1 March: the earliest is 28 February
+    ("20260301T010000+0500", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01 01:00 +0500", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-060T010000+05", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T04:59:60+05:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T01:00+05:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 2, 28)),
+    # on the next day at UTC, though it names 28 February
+    ("2026-02-28T20:00-05:00", _day(2026, 2, 28), _day(2026, 3, 1), _day(2026, 3, 1)),
     # a date in any form, then text the grammar cannot read: the next day, unless a time before 24:00 at UTC or east
-    ("2026-03-01T25:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T24:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T23:59:60Z", _day(2026, 3, 1), _day(2026, 3, 1)),  # a leap second is its own day's last
-    ("2026-03-01T13Z", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-03-01T1300", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-03-01T13.5Z", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-03-01T13:00:00 UTC", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-03-01T13:00:00GMT", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-03-01T23:00:00+25:00", _day(2026, 3, 1), _day(2026, 3, 1)),  # east of UTC: earlier
-    ("2026-03-01T23:00:00-25:00", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T13:00:00 EST", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T1\u0663:00:00Z", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01Tgarbage", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01 (updated)", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01junk", _day(2026, 3, 1), _day(2026, 3, 2)),
-    ("2026-03-01T11:00:00 +01:00", _day(2026, 3, 1), _day(2026, 3, 1)),  # a space before an offset east of UTC
-    ("20260302T100000Z", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("20260302 (updated)", _day(2026, 3, 2), _day(2026, 3, 3)),
-    ("2026/03/01 10:00", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026-061T10:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-0601", _day(2026, 3, 1), _day(2026, 3, 2)),  # an ordinal day, then a digit
-    ("2026-W09T13:00Z", _day(2026, 3, 1), _day(2026, 3, 1)),
+    ("2026-03-01T25:00:00Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    ("2026-03-01T24:00:00Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    # a leap second is its own day's last
+    ("2026-03-01T23:59:60Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T13Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T1300", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T13.5Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T13:00:00 UTC", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T13:00:00GMT", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-03-01T23:00:00+25:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),  # east of UTC: earlier
+    ("2026-03-01T23:00:00-25:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    ("2026-03-01T13:00:00 EST", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    ("2026-03-01T1\u0663:00:00Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    ("2026-03-01Tgarbage", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    ("2026-03-01 (updated)", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    ("2026-03-01junk", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
+    # a space before an offset east of UTC
+    ("2026-03-01T11:00:00 +01:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("20260302T100000Z", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("20260302 (updated)", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 3)),
+    ("2026/03/01 10:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026-061T10:00Z", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-0601", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),  # an ordinal day, then a digit
+    ("2026-W09T13:00Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
     # a week date, then a time: never its written day when its UTC day is later
-    ("2026-W09-7T23:00:00-05:00", _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-W09-7T23:00:00-05:00", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 2)),
     # a week day after the week makes a week date, never a week followed by text
-    ("2026W097T01:00Z", _day(2026, 3, 1), _day(2026, 3, 1)),
-    ("2026W101T13:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-W10-1T10:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-W10-1T13:00:00Z", _day(2026, 3, 2), _day(2026, 3, 2)),
-    ("2026-W10-1 (updated)", _day(2026, 3, 2), _day(2026, 3, 3)),
-    ("2026-W10-1x", _day(2026, 3, 2), _day(2026, 3, 3)),
+    ("2026W097T01:00Z", _day(2026, 3, 1), _day(2026, 2, 28), _day(2026, 3, 1)),
+    ("2026W101T13:00Z", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-W10-1T10:00Z", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-W10-1T13:00:00Z", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 2)),
+    ("2026-W10-1 (updated)", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 3)),
+    ("2026-W10-1x", _day(2026, 3, 2), _day(2026, 3, 1), _day(2026, 3, 3)),
     # a week alone, then text: its last day, then the next
-    ("2026-W10 (updated)", _day(2026, 3, 8), _day(2026, 3, 9)),
-    ("2026-W10-x", _day(2026, 3, 8), _day(2026, 3, 9)),
-    ("2026W10x", _day(2026, 3, 8), _day(2026, 3, 9)),
-    ("2026-W101", _day(2026, 3, 8), _day(2026, 3, 9)),  # no hyphen before the day: not a week date
+    ("2026-W10 (updated)", _day(2026, 3, 8), _day(2026, 3, 7), _day(2026, 3, 9)),
+    ("2026-W10-x", _day(2026, 3, 8), _day(2026, 3, 7), _day(2026, 3, 9)),
+    ("2026W10x", _day(2026, 3, 8), _day(2026, 3, 7), _day(2026, 3, 9)),
+    ("2026-W101", _day(2026, 3, 8), _day(2026, 3, 7), _day(2026, 3, 9)),  # no hyphen before the day: not a week date
     # no date at the start
-    ("2026-02-30T10:00:00Z", None, None),
-    ("\u0662\u0660\u0662\u0666-\u0660\u0663-\u0660\u0662", None, None),
-    ("spring", None, None),
-    ("", None, None),
-    (None, None, None),
-    (20260302, None, None),
+    ("2026-02-30T10:00:00Z", None, None, None),
+    ("\u0662\u0660\u0662\u0666-\u0660\u0663-\u0660\u0662", None, None, None),
+    ("spring", None, None, None),
+    ("", None, None, None),
+    (None, None, None, None),
+    (20260302, None, None, None),
     # past either end of the calendar
-    ("9999-12-31T23:00:00-05:00", _day(9999, 12, 31), _day(9999, 12, 31) + 1),
-    ("9999-12-31T23:59:60Z", _day(9999, 12, 31), _day(9999, 12, 31)),
-    ("9999-12-31Tx", _day(9999, 12, 31), _day(9999, 12, 31) + 1),
-    ("0001-01-01T00:00:00+01:00", 1, 0),
+    ("9999-12-31T23:00:00-05:00", _day(9999, 12, 31), _day(9999, 12, 31) + 1, _day(9999, 12, 31) + 1),
+    ("9999-12-31T23:59:60Z", _day(9999, 12, 31), _day(9999, 12, 31) - 1, _day(9999, 12, 31)),
+    ("9999-12-31Tx", _day(9999, 12, 31), _day(9999, 12, 31) - 1, _day(9999, 12, 31) + 1),
+    ("0001-01-01T00:00:00+01:00", 1, 0, 0),
 ]
 
 
@@ -327,10 +340,10 @@ def _guarded_read(cutoff: str, published: object) -> None:
 
 class GuardDayTests(unittest.TestCase):
     def test_the_day_read(self) -> None:
-        for published, written, latest in DAY_TABLE:
+        for published, written, earliest, latest in DAY_TABLE:
             with self.subTest(published=published):
                 read = guard._day_read(published)
-                self.assertEqual(read, None if written is None else (written, latest))
+                self.assertEqual(read, None if written is None else (written, earliest, latest))
 
     def test_the_guard_refuses_a_day_read_after_the_cutoffs_day(self) -> None:
         # (published, why it is refused under a 1 March noon cutoff, or None when it is accepted)

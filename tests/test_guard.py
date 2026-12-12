@@ -17,6 +17,7 @@ from tests.fakes import (
     ok,
     search_body,
 )
+from tests.tool_fixtures import NOON
 
 
 def run_search(
@@ -293,6 +294,82 @@ class ResponseGuardTests(unittest.TestCase):
             run_search(body)
         self.assertNotIn("secret-path", str(cm.exception))
         self.assertNotIn("2026-03-05", str(cm.exception))
+
+
+CONTRADICTS = "stopped: a result's date_evidence contradicts its published date"
+LATER_DATE = "stopped: a result's published text starts with a date after the cutoff's UTC day"
+
+# A merged page's date_evidence beside a `published` that parse_published cannot read but that starts with a date
+# is judged on the day the cutoff check reads, under a noon cutoff on 1 March: (published, evidence, the refusal,
+# or None when it is accepted)
+MERGED_DAY_READ_ROWS: list[tuple[str, str, str | None]] = [
+    ("20260227", "published_before", None),
+    ("20260301", "published_before", CONTRADICTS),
+    ("2026-W09-5", "published_before", None),  # Friday 27 February
+    ("2026W095", "published_before", None),
+    ("2026-W09", "published_before", CONTRADICTS),  # a week alone is its last day, Sunday 1 March
+    ("20260301", "same_day", None),
+    ("2026-W09-7", "same_day", None),
+    ("2026-W09", "same_day", None),
+    ("20260227", "same_day", CONTRADICTS),
+    ("20260302", "same_day", LATER_DATE),  # the day check refuses it first
+    ("20260302", "published_before", LATER_DATE),
+    # published_before needs the last day the text can be on to be before the cutoff's day
+    ("2026-02-28 (updated)", "published_before", CONTRADICTS),  # 28 February, or 1 March at the latest
+    ("2026-02-27 (updated)", "published_before", None),  # 28 February at the latest
+    ("2026-03-01T01:00+05:00", "published_before", None),  # 20:00 on 28 February at UTC
+    # same_day needs both the earliest and the latest day the text can be on to be the cutoff's
+    ("2026-02-28 (updated)", "same_day", CONTRADICTS),  # 28 February or 1 March
+    ("2026-03-01T01:00+05:00", "same_day", CONTRADICTS),  # names 1 March, but is on 28 February at UTC
+    ("2026-03-01T10:00Z", "same_day", None),
+    ("2026-03-01T10:00", "same_day", CONTRADICTS),  # no zone: it may be on 28 February at UTC
+    # each names 1 March, but is on 28 February at UTC
+    ("20260301T010000+0500", "same_day", CONTRADICTS),
+    ("2026-03-01 01:00 +0500", "same_day", CONTRADICTS),
+    ("2026-060T010000+05", "same_day", CONTRADICTS),
+    ("2026-03-01T04:59:60+05:00", "same_day", CONTRADICTS),
+    # each names 28 February, but is on 1 March at UTC
+    ("2026-02-28T20:00-05:00", "same_day", None),
+    ("2026-02-28T20:00:00-05:00", "same_day", None),
+    # a published the result types read is judged on the day they read, as before
+    ("2026-02-28T23:59:59.9999995Z", "published_before", None),
+    ("2026-03-01T00:00:00.0000001Z", "same_day", None),
+    # undated beside any published text is refused, as before
+    ("20260227", "undated", CONTRADICTS),
+    ("2026-W09-5", "undated", CONTRADICTS),
+    # text that does not start with a date agrees with neither, as before
+    ("spring", "published_before", CONTRADICTS),
+    ("spring", "same_day", CONTRADICTS),
+]
+
+
+class MergedDayReadEvidenceTests(unittest.TestCase):
+    def test_a_merged_pages_evidence_is_judged_on_the_day_read(self) -> None:
+        for published, evidence, refusal in MERGED_DAY_READ_ROWS:
+            body = search_body(as_of=NOON, merged=[merged_entry(published=published, evidence=evidence)])
+            with self.subTest(published=published, evidence=evidence):
+                if refusal is None:
+                    result, _ = run_search(body, as_of=NOON)
+                    self.assertEqual(len(result.merged), 1)
+                    continue
+                with self.assertRaises(SnapshotGuardError) as cm:
+                    run_search(body, as_of=NOON)
+                self.assertTrue(str(cm.exception).endswith(refusal), str(cm.exception))
+
+    def test_a_citation_keeps_refusing_only_a_certain_contradiction(self) -> None:
+        # an engine's own date that parse_published cannot read never contradicts its evidence: only the day check
+        # refuses it
+        for published, evidence, refusal in MERGED_DAY_READ_ROWS:
+            cit = citation(published=published, evidence=evidence)
+            body = search_body(as_of=NOON, candidates=[candidate([cit])])
+            with self.subTest(published=published, evidence=evidence):
+                if refusal != LATER_DATE:
+                    result, _ = run_search(body, as_of=NOON)
+                    self.assertEqual(len(result.candidates[0].citations), 1)
+                    continue
+                with self.assertRaises(SnapshotGuardError) as cm:
+                    run_search(body, as_of=NOON)
+                self.assertTrue(str(cm.exception).endswith(refusal), str(cm.exception))
 
 
 class ImmutableGuardTests(unittest.TestCase):
