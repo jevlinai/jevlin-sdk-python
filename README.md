@@ -31,7 +31,7 @@ print(Client().search("example query").candidates)
 
 The keyword arguments decide how the search runs:
 
-- **`tier`**: `"fast"`, `"balanced"` or `"max"`, how widely the search goes. [Which tier should I use?](#which-tier-should-i-use) helps you choose, and says what happens when you leave it out.
+- **`tier`**: `"fast"`, `"balanced"` or `"max"`, how widely the search goes. The tier section below helps you choose, and says what happens when you leave it out.
 - **`providers`**: a list of engine names, to run exactly those instead of the tier's choice. Use it when you need one particular index, or want to compare engines. The service refuses it on `fast`, and refuses a name it does not know; the [API reference](https://docs.jevlin.ai/api/search#tiers-and-providers) lists the names.
 - **`max_results`**: how many results to ask of each engine. Leave it out for the tier's default; lower it to keep what an agent reads short, or raise it for more from each engine (the service caps it).
 - **`view="merged"`**: adds `result.merged`, one entry per page across every engine that answered, each with a `source_id` that `fetch` reads. Use it when you want one list to read or cite, instead of each engine's own.
