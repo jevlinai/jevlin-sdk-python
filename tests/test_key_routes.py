@@ -24,7 +24,7 @@ from tests.run_key_fixtures import (
 )
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "jevlin"
-README = (SRC.parent.parent / "README.md").read_text(encoding="utf-8")
+RUN_KEYS_GUIDE = (SRC.parent.parent / "docs" / "run-keys.md").read_text(encoding="utf-8")
 
 
 class KeyRouteTests(unittest.TestCase):
@@ -213,22 +213,22 @@ class IndependenceTests(unittest.TestCase):
             self.assertTrue(hasattr(jevlin.rl, name), name)
 
     def test_the_readme_has_the_run_key_and_limits_sections(self) -> None:
-        for heading in ("## Run keys\n", "## Run keys: availability\n", "## Limits\n"):
-            self.assertIn(heading, README)
-        self.assertIn("serializes", README)
-        self.assertIn("404 unknown_route", README)
+        for heading in ("# Run keys and `jevlin.rl`\n", "## Where run keys are available\n", "## Limits for a run: `jevlin.rl`\n"):
+            self.assertIn(heading, RUN_KEYS_GUIDE)
+        self.assertIn("serializes", RUN_KEYS_GUIDE)
+        self.assertIn("404 unknown_route", RUN_KEYS_GUIDE)
 
     def test_the_readme_pins_the_worker_to_the_chosen_cutoff(self) -> None:
         # the pin comes from the run's choice (the as_of passed to mint), never from the 201's echo
-        self.assertNotIn("pinned_as_of=minted.info.as_of", README)
-        self.assertIn("    as_of=cutoff,", README)
-        self.assertIn('pinned_as_of=cutoff)', README)
-        self.assertIn("RunKeyMismatch", README)
+        self.assertNotIn("pinned_as_of=minted.info.as_of", RUN_KEYS_GUIDE)
+        self.assertIn("    as_of=cutoff,", RUN_KEYS_GUIDE)
+        self.assertIn('pinned_as_of=cutoff)', RUN_KEYS_GUIDE)
+        self.assertIn("RunKeyMismatch", RUN_KEYS_GUIDE)
 
     def test_the_limiter_numbers_in_the_readme_are_the_codes(self) -> None:
         from jevlin.rl import limiter
 
-        m = re.search(r"`min_interval_s` \((\d+) to (\d+) s, (\d+) by default\)", README)
+        m = re.search(r"`min_interval_s` \((\d+) to (\d+) s, (\d+) by default\)", RUN_KEYS_GUIDE)
         self.assertIsNotNone(m)
         assert m is not None
         self.assertEqual(

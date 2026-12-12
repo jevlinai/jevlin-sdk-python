@@ -4,4 +4,6 @@ prune examples
 prune .github
 prune scripts
 prune environments
+prune docs
 exclude requirements-*.txt RELEASING.md
+exclude AGENTS.md CLAUDE.md CONTRIBUTING.md

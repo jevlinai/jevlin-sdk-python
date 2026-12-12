@@ -176,6 +176,12 @@ class CheckDistTests(unittest.TestCase):
             ("sdist", {"jevlin-0.1.0/RELEASING.md": "x"}),
             ("sdist", {"jevlin-0.1.0/tests/test_x.py": "x"}),
             ("sdist", {"jevlin-0.1.0/scripts/check_dist.py": "x"}),
+            ("sdist", {"jevlin-0.1.0/docs/search.md": "x"}),
+            ("sdist", {"jevlin-0.1.0/AGENTS.md": "x"}),
+            ("sdist", {"jevlin-0.1.0/CLAUDE.md": "x"}),
+            ("sdist", {"jevlin-0.1.0/CONTRIBUTING.md": "x"}),
+            ("wheel", {"docs/search.md": "x"}),
+            ("wheel", {"jevlin/AGENTS.md": "x"}),
         ):
             with self.subTest(where=where, extra=list(extra)):
                 with tempfile.TemporaryDirectory() as d:
@@ -344,6 +350,73 @@ class CheckDistTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertIn("refused content", self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": text + "\n"}))
+
+    def test_the_projects_files_on_main_pass_and_another_branch_repository_owner_or_host_is_refused(self) -> None:
+        own = SCHEME + "github.com/jevlinai/jevlin-sdk-python"
+        passing = (
+            f"[Search]({own}/blob/main/docs/search.md) and [Run keys]({own}/blob/main/docs/run-keys.md#limits).\n"
+            f"See {own}/tree/main/examples, or ({own}/tree/main/environments/jevlin_dated_search/).\n"
+        )
+        write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": passing})
+        run(self.dist)
+        refused = {
+            "another repository": SCHEME + "github.com/jevlinai/" + "other-project/blob/main/README.md",
+            "a longer repository name": own + "-x/blob/main/README.md",
+            "a tag": own + "/blob/v0.2.0/README.md",
+            "another branch": own + "/tree/dev/docs",
+            "a branch that starts with main": own + "/blob/mainline/README.md",
+            "a look-alike owner": SCHEME + "github.com/jevlinai-x/jevlin-sdk-python/blob/main/README.md",
+            "another look-alike owner": SCHEME + "github.com/jevlinal/jevlin-sdk-python/blob/main/README.md",
+            "another host": SCHEME + "gitlab.com/jevlinai/jevlin-sdk-python/blob/main/README.md",
+            "a host that starts with github.com": SCHEME + "github.com.example.test/jevlinai/jevlin-sdk-python/blob/main/x",
+            "plain http": "http" + "://github.com/jevlinai/jevlin-sdk-python/blob/main/README.md",
+            "dot segments": own + "/blob/main/../../../../other-project",
+            "a dot segment": own + "/blob/main/./README.md",
+            "a percent-escape": own + "/blob/main/docs/%2e%2e/README.md",
+            "an empty segment": own + "/blob/main//README.md",
+            "a query": own + "/blob/main/README.md?plain=1",
+        }
+        for label, url in refused.items():
+            with self.subTest(label=label):
+                self.assertIn("refused content", self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": f"[x]({url})\n"}))
+                self.assertIsNotNone(rules.ship_class(url))
+        self.assertEqual(
+            rules.url_class(SCHEME + "github.com/jevlinal/jevlin-sdk-python/blob/main/README.md"),
+            "URL on a host that is not allowed",
+        )
+
+    def test_the_badges_and_the_pypi_page_pass_and_every_other_such_url_is_refused(self) -> None:
+        badge = SCHEME + "img.shields.io/"
+        pypi = SCHEME + "pypi.org/project/jevlin"
+        passing = (
+            f'<a href="{pypi}/"><img src="{badge}pypi/v/jevlin?label=pypi&color=3775a9" alt="PyPI"></a>\n'
+            f'<img src="{badge}github/actions/workflow/status/jevlinai/jevlin-sdk-python/ci.yml?branch=main&label=ci">\n'
+            f'<img src="{badge}badge/license-Apache--2.0-blue" alt="license"> [PyPI]({pypi})\n'
+        )
+        write_dist(self.dist, sdist_extra={"jevlin-0.1.0/README.md": passing})
+        run(self.dist)
+        refused = {
+            "plain http": "http" + "://pypi.org/project/jevlin/",
+            "another pypi project": SCHEME + "pypi.org/project/jevlin-x/",
+            "a release page on pypi": pypi + "/0.1.0/",
+            "test pypi": SCHEME + "test.pypi.org/project/jevlin/",
+            "a host that starts with pypi.org": SCHEME + "pypi.org.example.test/project/jevlin",
+            "a badge naming another repository": f"{badge}github/v/release/jevlinai/{'other-project'}",
+            "a badge naming a longer repository name": f"{badge}github/v/release/jevlinai/jevlin-sdk-python-x",
+            "a badge that carries another url": f"{badge}endpoint?url=" + SCHEME + "private.invalid/x",
+            "a host that starts with img.shields.io": SCHEME + "img.shields.io.example.test/badge/x-y-blue",
+            "another badge host": SCHEME + "shields.example.test/badge/x-y-blue",
+        }
+        for label, url in refused.items():
+            with self.subTest(label=label):
+                self.assertIn(
+                    "refused content", self.assertRefused(sdist_extra={"jevlin-0.1.0/README.md": f'<img src="{url}">\n'})
+                )
+                self.assertIsNotNone(rules.ship_class(url))
+
+    def test_the_readme_passes_the_rules_for_what_ships(self) -> None:
+        lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([n for n, line in enumerate(lines, 1) if rules.ship_class(line)], [])
 
     def test_a_bare_scheme_and_a_url_in_backticks_pass(self) -> None:
         text = "page.startswith((" + '"' + SCHEME + '", "http' + '://"))\nsee `' + SCHEME + "api.jevlin.ai` or `" + SCHEME + "docs.jevlin.ai`\n"

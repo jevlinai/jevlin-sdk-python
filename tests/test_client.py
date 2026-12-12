@@ -33,6 +33,7 @@ from tests.fakes import (
     fetch_body,
     has_part,
     make_client,
+    merged_entry,
     no_response,
     ok,
     search_body,
@@ -528,11 +529,22 @@ class EchoedKeyTests(unittest.TestCase):
         transport = FakeTransport(ok(body))
         with mock.patch.dict(os.environ, {"JEVLIN_API_KEY": SENTINEL}):
             result = Client(transport=transport).search("example query")
-        shown = str(result.candidates)  # the README quickstart: print(Client().search(...).candidates)
+        shown = str(result.candidates)  # print(Client().search(...).candidates)
         self.assertFalse(has_part(shown))
         self.assertIn("<redacted>", shown)
         self.assertFalse(has_part(repr(result.raw)))
         self.assertIn("<redacted>", repr(result.raw))
+
+    def test_the_readme_first_search_never_prints_an_echoed_key(self) -> None:
+        page = merged_entry(url="https://example.com/" + SENTINEL)
+        page["found_by"] = [{"provider": "echo-" + SENTINEL, "rank": 1}]
+        transport = FakeTransport(ok(search_body(as_of=None, merged=[page])))
+        with mock.patch.dict(os.environ, {"JEVLIN_API_KEY": SENTINEL}):
+            result = Client(transport=transport).search("example query", view="merged")
+        # the README's first search: print(page.url, sorted({found.provider for found in page.found_by}))
+        shown = " ".join(str((p.url, sorted({found.provider for found in p.found_by}))) for p in result.merged)
+        self.assertFalse(has_part(shown))
+        self.assertEqual(shown.count("<redacted>"), 2)
 
     def test_a_page_content_that_echoes_the_key_is_scrubbed(self) -> None:
         page = fetch_body()["pages"]
