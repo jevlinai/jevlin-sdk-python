@@ -40,7 +40,8 @@ class FromWireTests(unittest.TestCase):
 
     def test_absent_null_or_not_a_list_is_empty(self) -> None:
         self.assertEqual(MergedPage.from_wire(entry(absent=True)).found_by, ())
-        for value in (None, {"provider": "exa", "rank": 1}, "exa", 1, True, []):
+        values: tuple[object, ...] = (None, {"provider": "exa", "rank": 1}, "exa", 1, True, [])
+        for value in values:
             with self.subTest(value=value):
                 self.assertEqual(found(value), ())
 
