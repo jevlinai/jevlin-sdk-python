@@ -1,11 +1,17 @@
 """The README and the guides in docs/ against the code: the numbers they state are the code's, and every Python
-block compiles, calls the package only with keywords its callables take, and holds placeholders, never a key.
+block compiles, calls the package only with keywords its callables take, reads only attributes its types have, and
+holds placeholders, never a key.
 
 Standard library only. A call is checked when the block shows what it calls: a class of the package by name
 (`Client(...)`, `DatedGuard(...)`), one of its static or class methods (`KeySource.from_file(...)`), or a method
 of a name bound earlier in the same file to such a class (`client = Client()`, `async with AsyncClient() as client`,
 `client.run_keys.mint(...)`). A call to one of the package's method names on a name the check cannot place fails,
 so a block cannot escape the check by leaving out its setup.
+
+The check follows the package's own annotations from there: a method's return type (`result = client.search(...)`
+is a `SearchResult`), a field's type (`result.usage`), and the element type of a tuple field a loop or a
+comprehension walks (`for page in result.merged`, `{found.provider for found in page.found_by}`). Every attribute
+read on a value of a type it knows must exist on that type.
 """
 import ast
 import importlib
@@ -14,6 +20,8 @@ import pathlib
 import re
 import sys
 import textwrap
+import types
+import typing
 import unittest
 import urllib.parse
 from typing import Any
@@ -64,6 +72,32 @@ _FENCED = re.compile(r"^(?P<indent>[ \t]*)```(?P<label>[^\s`]*)[^\n]*\n(?P<body>
 _URL = re.compile(r"https?://[^\s\"'`)<>]+", re.IGNORECASE)
 
 
+def _package_class(hint: object) -> type[object] | None:
+    """`hint` as a class of this package (`X | None` read as `X`), else None."""
+    if typing.get_origin(hint) in (typing.Union, types.UnionType):
+        rest = [a for a in typing.get_args(hint) if a is not type(None)]
+        hint = rest[0] if len(rest) == 1 else None
+    if isinstance(hint, type) and hint.__module__.split(".")[0] == "jevlin":
+        return hint
+    return None
+
+
+def _hints(obj: object) -> dict[str, Any]:
+    """The annotations of a class's fields or a callable's parameters and return, resolved; {} if they cannot be."""
+    try:
+        return typing.get_type_hints(obj)
+    except (NameError, TypeError):
+        return {}
+
+
+def _element(hint: object) -> type[object] | None:
+    """The package class a `tuple[X, ...]` holds, else None."""
+    args = typing.get_args(hint)
+    if typing.get_origin(hint) is tuple and len(args) == 2 and args[1] is Ellipsis:
+        return _package_class(args[0])
+    return None
+
+
 def python_blocks(text: str) -> list[tuple[int, str]]:
     """Each ```python block: the line its code starts on, and the code."""
     return [(text.count("\n", 0, m.start("body")) + 1, textwrap.dedent(m.group("body"))) for m in _BLOCK.finditer(text)]
@@ -77,6 +111,7 @@ class CallChecker(ast.NodeVisitor):
         self.env: dict[str, type[object]] = {}
         self.problems: list[str] = []
         self.checked: set[str] = set()
+        self.read: set[str] = set()  # `Type.attribute` for each attribute read on a value of a known type
         self.where = ""
         self.first_line = 1
 
@@ -88,19 +123,38 @@ class CallChecker(ast.NodeVisitor):
         return f"{self.where}:{self.first_line + getattr(node, 'lineno', 1) - 1}"
 
     def type_of(self, node: ast.expr) -> type[object] | None:
-        """The package class `node` evaluates to an instance of, when the block shows it."""
+        """The package class `node` evaluates to an instance of, when the block and the annotations show it."""
         if isinstance(node, ast.Name):
             return self.env.get(node.id)
+        if isinstance(node, ast.Await):
+            return self.type_of(node.value)
         if isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Name) and func.id in CLASSES and func.id not in self.env:
                 return CLASSES[func.id]
-            if isinstance(func, ast.Attribute) and func.attr == "from_client" and isinstance(func.value, ast.Name):
-                return AsyncClient if func.value.id == "AsyncClient" else None
-            return None
-        if isinstance(node, ast.Attribute) and node.attr == "run_keys":
+            if not isinstance(func, ast.Attribute):
+                return None
+            if isinstance(func.value, ast.Name) and func.value.id in CLASSES and func.value.id not in self.env:
+                owner: type[object] | None = CLASSES[func.value.id]
+            else:
+                owner = self.type_of(func.value)
+            member = getattr(owner, func.attr, None) if owner is not None else None
+            return _package_class(_hints(member).get("return")) if callable(member) else None
+        if isinstance(node, ast.Attribute):
             owner = self.type_of(node.value)
-            return RUN_KEYS.get(owner) if owner is not None else None
+            if owner is None:
+                return None
+            if node.attr == "run_keys":
+                return RUN_KEYS.get(owner)
+            return _package_class(_hints(owner).get(node.attr))
+        return None
+
+    def element_of(self, node: ast.expr) -> type[object] | None:
+        """The package class of what a loop over `node` yields, when `node` is a tuple field of a known type."""
+        if isinstance(node, ast.Attribute):
+            owner = self.type_of(node.value)
+            if owner is not None:
+                return _element(_hints(owner).get(node.attr))
         return None
 
     def bind(self, target: ast.expr, value: type[object] | None) -> None:
@@ -149,6 +203,50 @@ class CallChecker(ast.NodeVisitor):
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._visit_def(node)
 
+    def _visit_for(self, node: ast.For | ast.AsyncFor) -> None:
+        self.visit(node.iter)
+        self.bind(node.target, self.element_of(node.iter))
+        for statement in (*node.body, *node.orelse):
+            self.visit(statement)
+
+    def visit_For(self, node: ast.For) -> None:
+        self._visit_for(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._visit_for(node)
+
+    def _visit_comprehension(self, generators: list[ast.comprehension], results: list[ast.expr]) -> None:
+        outside = dict(self.env)
+        for generator in generators:
+            self.visit(generator.iter)
+            self.bind(generator.target, self.element_of(generator.iter))
+            for condition in generator.ifs:
+                self.visit(condition)
+        for result in results:
+            self.visit(result)
+        self.env = outside  # a comprehension's names do not leak
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node.generators, [node.key, node.value])
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        owner = self.type_of(node.value)
+        if owner is not None:
+            if hasattr(owner, node.attr):
+                self.read.add(f"{owner.__name__}.{node.attr}")
+            else:
+                self.problems.append(f"{self._at(node)}: {owner.__name__} has no attribute {node.attr!r}")
+        self.generic_visit(node)
+
     def visit_Call(self, node: ast.Call) -> None:
         self.check_call(node)
         self.generic_visit(node)
@@ -175,10 +273,12 @@ class CallChecker(ast.NodeVisitor):
                     return
                 owner_name = owner.__name__
                 member = getattr(owner, func.attr, None)
+                if member is None:
+                    return  # visit_Attribute reports the missing attribute
                 drop_self = True
             label = f"{owner_name}.{func.attr}"
             if member is None or not callable(member):
-                self.problems.append(f"{self._at(node)}: {label} does not exist")
+                self.problems.append(f"{self._at(node)}: {label} does not exist or is not callable")
                 return
         else:
             return
@@ -324,12 +424,46 @@ class DocBlockTests(unittest.TestCase):
 
     def test_a_misspelled_keyword_in_a_readme_block_fails(self) -> None:
         self.assertEqual(check_file("README.md", README).problems, [])
-        for right, wrong in (("undated=", "undatd="), ("as_of=", "as_off=")):
+        for right, wrong in (("view=", "veiw="), ("undated=", "undatd="), ("as_of=", "as_off=")):
             with self.subTest(keyword=right):
                 problems = check_file("README.md", with_block_changed(README, right, wrong)).problems
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(repr(wrong[:-1]), problems[0])
                 self.assertIn("Client.search", problems[0])
+
+    def test_every_attribute_a_block_reads_exists_on_its_type(self) -> None:
+        read: set[str] = set()
+        for path in DOC_FILES:
+            checker = check_file(path.name, path.read_text(encoding="utf-8"))
+            read |= checker.read
+            with self.subTest(file=path.name):
+                self.assertEqual(checker.problems, [])
+        for label in (
+            "SearchResult.merged",
+            "MergedPage.url",
+            "MergedPage.found_by",
+            "FoundBy.provider",
+            "SearchResult.candidates",
+            "Candidate.citations",
+            "Citation.published",
+            "FetchResult.pages",
+            "MintResult.info",
+        ):
+            with self.subTest(read=label):
+                self.assertIn(label, read)
+
+    def test_a_misspelled_attribute_in_a_readme_block_fails(self) -> None:
+        for right, wrong, owner in (
+            ("page.found_by", "page.found_bye", "MergedPage"),
+            ("found.provider", "found.providers", "FoundBy"),
+            ("page.url", "page.uri", "MergedPage"),
+            ("citation.published", "citation.publish", "Citation"),
+            ("result.merged", "result.merge", "SearchResult"),
+        ):
+            with self.subTest(change=wrong):
+                problems = check_file("README.md", with_block_changed(README, right, wrong)).problems
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"{owner} has no attribute {wrong.split('.')[-1]!r}", problems[0])
 
     def test_a_wrong_call_fails_on_every_kind_of_callable(self) -> None:
         cases = (

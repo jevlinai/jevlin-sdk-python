@@ -1,6 +1,16 @@
-# jevlin
+<p align="center"><img src="https://docs.jevlin.ai/img/jevlin-logo.png" alt="jevlin" width="220"></p>
+<p align="center">
+  <a href="https://pypi.org/project/jevlin/"><img src="https://img.shields.io/pypi/v/jevlin?label=pypi&color=3775a9" alt="PyPI"></a>
+  <a href="https://github.com/jevlinai/jevlin-sdk-python/blob/main/.github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jevlinai/jevlin-sdk-python/ci.yml?branch=main&label=ci" alt="ci"></a>
+  <a href="https://github.com/jevlinai/jevlin-sdk-python/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="license"></a>
+  <a href="https://jevlin.ai"><img src="https://img.shields.io/badge/jevlin.ai-site-111" alt="jevlin.ai"></a>
+</p>
 
-A Python client for the Jevlin API: web search across several engines at once, page reads, and dated search, which returns the web as it was saved at a cutoff and refuses any answer from after it. It uses the Python standard library only (Python 3.11 or later): `Client` for ordinary code, `AsyncClient` for asyncio. `jevlin.tools` gives an agent or RL framework a dated `search` and `read` tool, with no adapter code.
+**SuperSearch for Python, agents and RL.** jevlin gives your code and your agents one web search that asks several search engines at once and returns a single merged list, with every result naming the engines that found it.
+
+On the hosted service one call can ask multiple engines such as Exa, Brave, Parallel, Perplexity, Serper and TinyFish, depending on the tier you choose. One account and one key cover all of them: the router holds the engine keys, so you need none of your own.
+
+The Python package adds what training and evaluation need: dated search, which returns the web as it was at a cutoff and refuses anything from after it, and ready-made search and read tools for agent and RL frameworks (OpenAI tool calls, MCP, TRL, veRL, verifiers). It uses the standard library only, on Python 3.11 or later. For coding agents such as Claude Code, Cursor and Codex, use the [jevlin CLI](https://docs.jevlin.ai/quickstart). Plans and prices are at [jevlin.ai](https://jevlin.ai).
 
 ## How do I install it?
 
@@ -16,8 +26,13 @@ Set `JEVLIN_API_KEY` to a key from https://platform.jevlin.ai, then:
 
 ```python
 from jevlin import Client
-print(Client().search("example query").candidates)
+
+result = Client().search("example query", view="merged")
+for page in result.merged:
+    print(page.url, sorted({found.provider for found in page.found_by}))
 ```
+
+`found_by` needs jevlin 0.2.2 or later.
 
 [Getting started](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/getting-started.md#keys) has the other ways to give the client a key, and the rules a key must meet.
 
@@ -34,7 +49,7 @@ The keyword arguments decide how the search runs:
 - **`tier`**: `"fast"`, `"balanced"` or `"max"`, how widely the search goes. The tier section below helps you choose, and says what happens when you leave it out.
 - **`providers`**: a list of engine names, to run exactly those instead of the tier's choice. Use it when you need one particular index, or want to compare engines. The service refuses it on `fast`, and refuses a name it does not know; the [API reference](https://docs.jevlin.ai/api/search#tiers-and-providers) lists the names.
 - **`max_results`**: how many results to ask of each engine. Leave it out for the tier's default; lower it to keep what an agent reads short, or raise it for more from each engine (the service caps it).
-- **`view="merged"`**: adds `result.merged`, one entry per page across every engine that answered, each with a `source_id` that `fetch` reads. Use it when you want one list to read or cite, instead of each engine's own.
+- **`view="merged"`**: adds `result.merged`, one entry per page across every engine that answered, each with the engines that found it (`found_by`) and a `source_id` that `fetch` reads. Use it when you want one list to read or cite, instead of each engine's own.
 - **`as_of`**: a cutoff, as an aware `datetime` or an RFC 3339 string with `Z` or an offset. The search returns the web as it was saved at or before then. Use it to evaluate or train an agent on questions whose answers came later; the next section shows one.
 
 [Search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/search.md) has every parameter, what the client checks before it sends anything, every field of the result, and `fetch`, which reads a page in full.
