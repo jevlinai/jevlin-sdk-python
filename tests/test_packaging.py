@@ -114,6 +114,16 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(line, lines)
         self.assertIn("exclude requirements-*.txt RELEASING.md", lines)
 
+    def test_the_guides_and_the_contributor_files_never_ship_and_the_readme_does(self) -> None:
+        lines = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
+        self.assertIn("prune docs", lines)
+        self.assertIn("exclude AGENTS.md CLAUDE.md CONTRIBUTING.md", lines)
+        # the README is still the long description, so it ships in the sdist and in the metadata
+        self.assertEqual(self.pyproject["project"]["readme"], "README.md")
+        for line in lines:
+            if line.startswith(("exclude", "prune", "global-exclude", "recursive-exclude")):
+                self.assertNotIn("README", line)
+
     def test_the_release_requirements_are_pinned(self) -> None:
         self.assertEqual((ROOT / "requirements-release.txt").read_text(encoding="utf-8"), "build==1.6.1\ntwine==7.0.0\n")
 

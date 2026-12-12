@@ -176,6 +176,12 @@ class CheckDistTests(unittest.TestCase):
             ("sdist", {"jevlin-0.1.0/RELEASING.md": "x"}),
             ("sdist", {"jevlin-0.1.0/tests/test_x.py": "x"}),
             ("sdist", {"jevlin-0.1.0/scripts/check_dist.py": "x"}),
+            ("sdist", {"jevlin-0.1.0/docs/search.md": "x"}),
+            ("sdist", {"jevlin-0.1.0/AGENTS.md": "x"}),
+            ("sdist", {"jevlin-0.1.0/CLAUDE.md": "x"}),
+            ("sdist", {"jevlin-0.1.0/CONTRIBUTING.md": "x"}),
+            ("wheel", {"docs/search.md": "x"}),
+            ("wheel", {"jevlin/AGENTS.md": "x"}),
         ):
             with self.subTest(where=where, extra=list(extra)):
                 with tempfile.TemporaryDirectory() as d:
