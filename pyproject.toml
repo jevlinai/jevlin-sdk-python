@@ -5,16 +5,35 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "jevlin"
 version = "0.2.1"
-description = "Python client for the Jevlin API: search, page reads and dated search with a cutoff guard. Standard library only."
+description = "jevlin gives your code and your agents one web search that asks several search engines at once and returns a single merged list, with every result naming the engines that found it."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{name = "Jevlin"}]
-keywords = ["search", "web search", "dated search", "as-of", "retrieval", "reinforcement learning"]
+keywords = [
+    "search",
+    "web search",
+    "dated search",
+    "as-of",
+    "retrieval",
+    "reinforcement learning",
+    "supersearch",
+    "search api",
+    "search router",
+    "ai agents",
+    "llm tools",
+    "mcp",
+    "rl environments",
+    "trl",
+    "verl",
+    "verifiers",
+    "evaluation",
+]
 requires-python = ">=3.11"
 dependencies = []
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -26,6 +45,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
     "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Typing :: Typed",
 ]
 
@@ -35,6 +55,7 @@ Documentation = "https://docs.jevlin.ai"
 "API reference" = "https://docs.jevlin.ai/api"
 Source = "https://github.com/jevlinai/jevlin-sdk-python"
 Issues = "https://github.com/jevlinai/jevlin-sdk-python/issues"
+Changelog = "https://github.com/jevlinai/jevlin-sdk-python/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

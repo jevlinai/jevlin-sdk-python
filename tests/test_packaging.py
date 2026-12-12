@@ -1,4 +1,5 @@
 """Packaging, source invariants, and the checks that the suite's own gates are really on."""
+import importlib
 import logging
 import pathlib
 import re
@@ -8,6 +9,7 @@ import tomllib
 import unittest
 import urllib.parse
 from collections.abc import Callable
+from typing import Any
 
 import jevlin
 from jevlin import Client, Secret, UrllibTransport
@@ -16,6 +18,8 @@ from tests.fakes import SENTINEL, no_proxy
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "jevlin"
+sys.path.insert(0, str(ROOT / "scripts"))
+rules: Any = importlib.import_module("_rules")  # the rules for what ships, which the metadata's URLs meet
 FORBIDDEN_IN_SRC = (
     "subprocess",
     "curl",
@@ -71,6 +75,7 @@ class PackagingTests(unittest.TestCase):
             classifiers,
             [
                 "Development Status :: 3 - Alpha",
+                "Framework :: AsyncIO",
                 "Intended Audience :: Developers",
                 "Intended Audience :: Science/Research",
                 "Operating System :: OS Independent",
@@ -82,6 +87,7 @@ class PackagingTests(unittest.TestCase):
                 "Programming Language :: Python :: 3.14",
                 "Programming Language :: Python :: 3.15",
                 "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+                "Topic :: Scientific/Engineering :: Artificial Intelligence",
                 "Typing :: Typed",
             ],
         )
@@ -97,13 +103,15 @@ class PackagingTests(unittest.TestCase):
                 "API reference": "https://docs.jevlin.ai/api",
                 "Source": "https://github.com/jevlinai/jevlin-sdk-python",
                 "Issues": "https://github.com/jevlinai/jevlin-sdk-python/issues",
+                "Changelog": "https://github.com/jevlinai/jevlin-sdk-python/blob/main/CHANGELOG.md",
             },
         )
         hosts = {"api.jevlin.ai", "jevlin.ai", "docs.jevlin.ai", "platform.jevlin.ai", "example.com", "example.org",
                  "www.apache.org", "json-schema.org"}
         for name, value in urls.items():
-            if name in ("Source", "Issues"):
+            if name in ("Source", "Issues", "Changelog"):
                 self.assertEqual(urllib.parse.urlsplit(value).hostname, "github.com")
+                self.assertIsNone(rules.url_class(value))
             else:
                 self.assertIn(urllib.parse.urlsplit(value).hostname, hosts)
                 self.assertNotIn("github.com", value)
