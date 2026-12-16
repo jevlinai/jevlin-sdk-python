@@ -88,7 +88,7 @@ Leave `tier` out and the service applies your key's default, which is `balanced`
 - [Getting started](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/getting-started.md): install, keys and `KeySource`, the first call.
 - [Search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/search.md): every parameter of `search`, the fields of its result, and `fetch`.
 - [Dated search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/dated-search.md): the cutoff check, `DatedGuard`, date evidence, saved copies, `use` and `undated`.
-- [Run keys](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/run-keys.md): keys pinned to one cutoff for a training run (their routes are beta-only today), and the `jevlin.rl` helpers.
+- [Run keys](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/run-keys.md): keys pinned to one cutoff for a training run, and the `jevlin.rl` helpers.
 - [Tools for agents and RL](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/tools.md): `ToolSet` and `AsyncToolSet`, their observations and budgets, and the answer-key guard.
 - [Async](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/async.md): `AsyncClient`, its concurrency, cancellation and closing.
 - [Errors and limits](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/errors-and-limits.md): the exceptions, retries and waits, timeouts and the transport.
