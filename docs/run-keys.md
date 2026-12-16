@@ -2,7 +2,7 @@
 
 ## Where run keys are available
 
-The three run-key routes are beta-only today. Other deployments answer `404 unknown_route` (a `RequestRefused`), so every run-key test here runs offline, against answers written from the service's documented behaviour. A release note will say when run keys are live.
+Run keys are live on `api.jevlin.ai`. To create one you need a key with the `keys:mint` scope, which a project's owner or admin issues on the platform's API keys page. A deployment without run keys answers `404 unknown_route` (a `RequestRefused`). The run-key tests in this repository run offline, against answers written from the service's documented behaviour.
 
 ## A run key for each run
 
