@@ -28,6 +28,7 @@ MANAGED = {
     "group_id": "g1",
     "rollout_id": "r1",
     "arm": "dated",
+    "search_provider": "keenable",
     "as_of": "2025-01-01T00:00:00Z",
     "budgets": {"max_searches": 3, "max_reads": 2},
     "state": "open",
@@ -246,6 +247,32 @@ class ManagedTests(unittest.TestCase):
         self.assertEqual(again.state, "closing")
         self.assertEqual((first.tool_deadline_at, first.expires_at), (MANAGED["tool_deadline_at"], MANAGED["expires_at"]))
 
+    def test_search_provider_is_sent_when_given_and_left_out_when_not(self) -> None:
+        t = FakeTransport(
+            HttpResponse(status=201, body=json.dumps(MANAGED).encode()),
+            HttpResponse(status=201, body=json.dumps({**MANAGED, "search_provider": "perplexity-search"}).encode()),
+        )
+        r = make_client(t).rollouts
+        base: dict[str, Any] = {"question_id": "q", "rollout_id": "r", "arm": "a", "as_of": "2025-01-01T00:00:00Z",
+                                "max_searches": 1, "max_reads": 1}  # fmt: skip
+        named = r.create_managed(**base, search_provider="keenable")
+        left_out = r.create_managed(**base)
+        self.assertEqual(t.calls[0].json()["search_provider"], "keenable")
+        self.assertNotIn("search_provider", t.calls[1].json())
+        self.assertEqual(named.search_provider, "keenable")
+        self.assertEqual(left_out.search_provider, "perplexity-search")
+
+    def test_search_provider_is_one_of_the_two_and_a_missing_answer_is_none(self) -> None:
+        t = FakeTransport(HttpResponse(status=201, body=json.dumps({k: v for k, v in MANAGED.items() if k != "search_provider"}).encode()))
+        r = make_client(t).rollouts
+        base: dict[str, Any] = {"question_id": "q", "rollout_id": "r", "arm": "a", "as_of": "2025-01-01T00:00:00Z",
+                                "max_searches": 1, "max_reads": 1}  # fmt: skip
+        for bad in ("exa", "", "Keenable", 1):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                r.create_managed(**base, search_provider=bad)  # type: ignore[arg-type]
+        self.assertEqual(len(t.calls), 0)
+        self.assertIsNone(r.create_managed(**base).search_provider)
+
     def test_budget_bounds_are_the_specs(self) -> None:
         t = FakeTransport(HttpResponse(status=201, body=json.dumps(MANAGED).encode()))
         r = make_client(t).rollouts
@@ -329,14 +356,17 @@ class AsyncTests(unittest.TestCase):
                 summary = await c.rollouts.summary(run_key="k1")
                 page = await c.rollouts.export()
                 m = await c.rollouts.create_managed(
-                    question_id="q1", rollout_id="r1", arm="a", as_of="2025-01-01T00:00:00Z", max_searches=1, max_reads=1
+                    question_id="q1", rollout_id="r1", arm="a", as_of="2025-01-01T00:00:00Z", max_searches=1, max_reads=1,
+                    search_provider="keenable",
                 )
                 await c.rollouts.delete_managed(m.rollout_handle)
+            self.assertEqual(m.search_provider, "keenable")
             self.assertTrue(stored.stored)
             self.assertEqual(deleted.deleted, 2)
             self.assertEqual(summary.totals["reads"], 1)
             self.assertEqual(page.next_cursor, "c2")
             self.assertEqual(t.calls[-1].headers["Jevlin-Rollout"], HANDLE)
+            self.assertEqual(t.calls[-2].json()["search_provider"], "keenable")
 
         asyncio.run(run())
 

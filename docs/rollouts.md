@@ -99,6 +99,11 @@ the rollout. `create_managed` returns `ManagedRollout` (`created` is False on an
 `delete_managed(handle)` removes it. `summary` and `export` list managed rollouts with `view="managed"`, and
 `rollout_handle` selects one generation.
 
+`search_provider` (`"keenable"` or `"perplexity-search"`) on `create_managed` binds the rollout's dated searches to one
+provider. Leave it out and the deployment's default applies (it is not sent); `ManagedRollout.search_provider` says which
+one the rollout is bound to. A provider the deployment does not offer is `400 rollout_search_provider_not_offered`, and
+one whose terms do not allow training for the account is `403 rollout_search_provider_terms`.
+
 ## Async
 
 `AsyncClient.rollouts` has the same calls as coroutines, in the client's pool.

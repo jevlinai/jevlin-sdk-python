@@ -13,6 +13,8 @@ All notable changes to this package are listed here, in the style of Keep a Chan
   `RolloutSummary`, `RolloutExportPage`, `ManagedRollout`.
 - `rollout_handle` and `tool_id` on `search` and `fetch` (sync and async): the `Jevlin-Rollout` and `Jevlin-Tool-Id`
   headers of a managed rollout's calls.
+- `search_provider` (`"keenable"` or `"perplexity-search"`, optional, not sent when left out) on `create_managed`,
+  and `ManagedRollout.search_provider`.
 - [Rollouts](docs/rollouts.md) guide.
 
 ### Changed

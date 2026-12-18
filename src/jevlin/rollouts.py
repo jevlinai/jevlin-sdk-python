@@ -10,7 +10,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, get_args
 
 from .timeutil import fmt_z, parse_cutoff
 from .types import TAG_RE
@@ -158,6 +158,10 @@ class OutcomesDeleted:
         )
 
 
+SearchProvider = Literal["keenable", "perplexity-search"]
+"""The providers a managed rollout's dated searches may be bound to."""
+
+
 @dataclass(frozen=True, slots=True)
 class ManagedRollout:
     """`POST /v1/rollouts`: 201 on a create, 200 on an exact retry (`created` says which)."""
@@ -168,6 +172,7 @@ class ManagedRollout:
     group_id: str | None
     rollout_id: str
     arm: str
+    search_provider: str | None
     as_of: str
     max_searches: int
     max_reads: int
@@ -191,6 +196,7 @@ class ManagedRollout:
             group_id=_str_or_none(wire.get("group_id")),
             rollout_id=_str_or_none(wire.get("rollout_id")) or "",
             arm=_str_or_none(wire.get("arm")) or "",
+            search_provider=_str_or_none(wire.get("search_provider")),
             as_of=_str_or_none(wire.get("as_of")) or "",
             max_searches=_int(budgets.get("max_searches")),
             max_reads=_int(budgets.get("max_reads")),
@@ -394,11 +400,19 @@ class Rollouts:
         max_searches: int,
         max_reads: int,
         group_id: str | None = None,
+        search_provider: SearchProvider | None = None,
     ) -> ManagedRollout:
         """`POST /v1/rollouts`: a managed rollout pinned to `as_of`, held to `max_searches` (0 to 5) and
         `max_reads` (0 to 3). Send `rollout_handle` as `Jevlin-Rollout` on `search`, `fetch` and `put_outcome`.
         An exact retry is the same handle (`created` is False). A deployment without managed rollouts answers
-        `403 managed_rollouts_disabled`."""
+        `403 managed_rollouts_disabled`.
+
+        `search_provider` (`"keenable"` or `"perplexity-search"`) binds the rollout's dated searches to that
+        provider. Left out it is not sent and the deployment's default applies; `ManagedRollout.search_provider`
+        names the provider the rollout is bound to. A provider the deployment does not offer is
+        `400 rollout_search_provider_not_offered`."""
+        if search_provider is not None and search_provider not in get_args(SearchProvider):
+            raise ValueError('search_provider is "keenable" or "perplexity-search"')
         if not isinstance(arm, str) or not arm:
             raise ValueError("arm is a non-empty string")
         for name, value, high in (("max_searches", max_searches, 5), ("max_reads", max_reads, 3)):
@@ -414,6 +428,8 @@ class Rollouts:
         }
         if group_id is not None:
             body["group_id"] = _id("group_id", group_id)
+        if search_provider is not None:
+            body["search_provider"] = search_provider
         reply = self._client._send("POST", ROLLOUTS_PATH, body, success=201, also_ok=frozenset({200}))
         return ManagedRollout.from_wire(reply.body, created=reply.status == 201, request_id=reply.request_id)
 
