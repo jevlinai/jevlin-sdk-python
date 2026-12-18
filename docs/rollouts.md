@@ -1,0 +1,104 @@
+# Rollouts
+
+A rollout is one attempt at one question. Tag your searches and page reads with `rollout=` ([Search](search.md)),
+then attach the answer, the outcome and a reward afterwards, and read the whole record back. These calls spend
+nothing and take no limiter slot or gate. They need a key with the `search` scope (writes) or `read` scope (summary
+and export), and a project that keeps search content (`403 rollouts_require_retention` otherwise).
+
+## Outcomes
+
+```python
+from jevlin import Client
+
+client = Client()
+stored = client.rollouts.put_outcome(
+    question_id="q-1",
+    rollout_id="attempt-1",
+    group_id="run-7",
+    answer={"choice": "b"},
+    outcome={"choice": "a"},
+    reward=0.0,
+    resolved_at="2026-03-01T00:00:00Z",
+)
+print(stored.stored, stored.expires_at)
+```
+
+A write is an upsert keyed by `(question_id, rollout_id)`: a later write replaces the earlier one whole, so state
+every field. `answer` and `outcome` are required (any JSON, `None` included, each at most 16 KiB as compact JSON);
+`reward` and `resolved_at` are optional. The ids are 1 to 128 of `[A-Za-z0-9._:-]`. Outcomes are kept as long as
+the project's traces (30 days at most), counted from the last write.
+
+`delete_outcomes` removes your own outcomes, named one way: `question_id` with `rollout_id`, `question_id` alone, or
+`group_id` alone. It returns `OutcomesDeleted.deleted`, the number removed. Any other combination is a `ValueError`.
+
+```python
+removed = client.rollouts.delete_outcomes(question_id="q-1", rollout_id="attempt-1")
+```
+
+## Summary
+
+```python
+page = client.rollouts.summary(question_id="q-1", limit=100)
+for row in page.rollouts:
+    print(row["rollout_id"], row["searches"], row["reward"])
+print(page.totals["cost_micros"], page.next_cursor)
+```
+
+`summary` returns the counts of searches and page reads (dated and live, cache hits, cost) per rollout, per question,
+per group and in total. The rows are the service's objects as sent. `limit` is 1 to 1000. Pass `next_cursor` as
+`cursor` for the next page (it is empty on the last). `since` and `until` are aware datetimes or RFC 3339 strings in
+whole seconds.
+
+`run_key="<run key id>"` selects the rollouts of that run key's group and adds `run`, the key's use of the usage
+ledger. It cannot go with `group_id` or `view="managed"`.
+
+## Export
+
+```python
+page = client.rollouts.export(question_id="q-1", limit=20)
+for line in page.lines:
+    print(line["rollout_id"], line["reward"], len(line["steps"]))
+more = page.next_cursor
+```
+
+`export` returns one page of the NDJSON export: `lines` are the `kind: "rollout"` lines as sent, `end` is the closing
+line (its `error`, if present, means a failure cut the page short: resume from `next_cursor`), and `other_lines`
+holds any line of a kind this package does not know. Read `kind` on every line and on every step, and skip what you
+do not know. The page is read whole, up to the transport's 8 MiB body cap (`UnexpectedResponse` past it), so keep
+`limit` small for read-heavy rollouts or export one with `rollout_id`. The documents are third-party search results
+and remain subject to their providers' terms.
+
+## Managed rollouts
+
+A managed rollout is pinned to one cutoff and held to a budget of at most 5 searches and 3 page reads. The hosted
+service offers them (`403 managed_rollouts_disabled` where they are off).
+
+```python
+rollout = client.rollouts.create_managed(
+    question_id="q-1",
+    rollout_id="attempt-1",
+    arm="dated",
+    as_of="2026-01-01T00:00:00Z",
+    max_searches=3,
+    max_reads=2,
+)
+result = client.search("an invented query", rollout_handle=rollout.rollout_handle, tool_id="s1")
+page = client.fetch(["https://example.com/a"], rollout_handle=rollout.rollout_handle, tool_id="r1")
+client.rollouts.put_outcome(
+    question_id="q-1",
+    rollout_id="attempt-1",
+    answer="a",
+    outcome="a",
+    rollout_handle=rollout.rollout_handle,
+)
+```
+
+`rollout_handle` is sent as `Jevlin-Rollout` and `tool_id` (your own id for the operation, retried with the same body)
+as `Jevlin-Tool-Id`; a `tool_id` without a handle is a `ValueError`. An outcome write that carries the handle closes
+the rollout. `create_managed` returns `ManagedRollout` (`created` is False on an exact retry of a retained create).
+`delete_managed(handle)` removes it. `summary` and `export` list managed rollouts with `view="managed"`, and
+`rollout_handle` selects one generation.
+
+## Async
+
+`AsyncClient.rollouts` has the same calls as coroutines, in the client's pool.

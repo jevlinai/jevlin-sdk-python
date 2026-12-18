@@ -761,8 +761,8 @@ class _Revocation:
 
 class RunKeys:
     """`client.run_keys`: mint, list and revoke pinned run keys. The client's key must hold `keys:mint`; a run
-    key itself is refused these routes (`403 pinned_key_dated_only`). The routes are beta-only
-    today; other deployments answer `404 unknown_route` (a `RequestRefused`)."""
+    key itself is refused these routes (`403 pinned_key_dated_only`). The routes are live on the hosted
+    service; a deployment without run keys answers `404 unknown_route` (a `RequestRefused`)."""
 
     __slots__ = ("_client",)
 

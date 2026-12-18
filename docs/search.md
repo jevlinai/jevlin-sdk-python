@@ -23,7 +23,7 @@ Every parameter after the query is keyword-only, and each is sent only when you 
 |---|---|
 | `query` | A string with something other than white space in it, at most 4,096 bytes as UTF-8. |
 | `tier` | `"fast"`, `"balanced"` or `"max"`. |
-| `providers` | A non-empty list or tuple of non-empty names. A single string is refused, not split into letters. |
+| `providers` | A non-empty list or tuple of non-empty names, such as `"exa"`, `"brave"` or `"keenable"`. A single string is refused, not split into letters. |
 | `max_results` | An `int`, 0 or more. The service applies its own range. |
 | `view` | `"merged"`, the one view. |
 | `as_of` | A cutoff. The forms it takes are under [The cutoff check](dated-search.md#the-cutoff-check); it is sent as UTC, as `2026-03-01T00:00:00Z`. |

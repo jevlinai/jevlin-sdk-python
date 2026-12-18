@@ -8,7 +8,7 @@
 
 **SuperSearch for Python, agents and RL.** jevlin gives your code and your agents one web search that asks several search engines at once and returns a single merged list, with every result naming the engines that found it.
 
-On the hosted service one call can ask multiple engines such as Exa, Brave, Parallel, Perplexity, Serper and TinyFish, depending on the tier you choose. One account and one key cover all of them: the router holds the engine keys, so you need none of your own.
+On the hosted service one call can ask multiple engines such as Exa, Brave, Parallel, Keenable, Perplexity, Serper and TinyFish, depending on the tier you choose. One account and one key cover all of them: the router holds the engine keys, so you need none of your own.
 
 The Python package adds what training and evaluation need: dated search, which returns the web as it was at a cutoff and refuses anything from after it, and ready-made search and read tools for agent and RL frameworks (OpenAI tool calls, MCP, TRL, veRL, verifiers). It uses the standard library only, on Python 3.11 or later. For coding agents such as Claude Code, Cursor and Codex, use the [jevlin CLI](https://docs.jevlin.ai/quickstart). Plans and prices are at [jevlin.ai](https://jevlin.ai).
 
@@ -78,7 +78,7 @@ The client checks every dated answer before you see it: an answer served at anot
 | tier | what it asks | choose it |
 |---|---|---|
 | `fast` | A preset of the quickest indexes. | For routine lookups, when speed matters most. It cannot run a dated search: the service refuses one (`RequestRefused`, status 422). |
-| `balanced` | Four of the hosted service's core engines. | For most searches: when you want more than one independent source, or a `fast` search came back thin. |
+| `balanced` | Four engines: Exa, Brave, Parallel and Keenable. | For most searches: when you want more than one independent source, or a `fast` search came back thin. |
 | `max` | Every core engine, with more results from each. | When agreement between independent engines matters. |
 
 Leave `tier` out and the service applies your key's default, which is `balanced` for a key with none of its own. A dated search runs on `balanced` or `max`. [Providers and tiers](https://docs.jevlin.ai/concepts/providers-and-tiers) has what each tier runs and what it costs.
@@ -89,6 +89,7 @@ Leave `tier` out and the service applies your key's default, which is `balanced`
 - [Search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/search.md): every parameter of `search`, the fields of its result, and `fetch`.
 - [Dated search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/dated-search.md): the cutoff check, `DatedGuard`, date evidence, saved copies, `use` and `undated`.
 - [Run keys](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/run-keys.md): keys pinned to one cutoff for a training run, and the `jevlin.rl` helpers.
+- [Rollouts](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/rollouts.md): outcomes and rewards, the summary, the export, and managed rollouts.
 - [Tools for agents and RL](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/tools.md): `ToolSet` and `AsyncToolSet`, their observations and budgets, and the answer-key guard.
 - [Async](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/async.md): `AsyncClient`, its concurrency, cancellation and closing.
 - [Errors and limits](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/errors-and-limits.md): the exceptions, retries and waits, timeouts and the transport.

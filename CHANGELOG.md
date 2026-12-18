@@ -2,6 +2,24 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
+## [Unreleased]
+
+### Added
+
+- `Client.rollouts` and `AsyncClient.rollouts` (`Rollouts`, `AsyncRollouts`): `put_outcome` and `delete_outcomes`
+  (`POST` and `DELETE /v1/rollouts/outcome`), `summary` (`GET /v1/rollouts/summary`, with its `run_key` filter and
+  `view="managed"`), `export` (`GET /v1/rollouts/export`, NDJSON read a page at a time), and `create_managed` and
+  `delete_managed` (`POST` and `DELETE /v1/rollouts`). Results: `OutcomeStored`, `OutcomesDeleted`,
+  `RolloutSummary`, `RolloutExportPage`, `ManagedRollout`.
+- `rollout_handle` and `tool_id` on `search` and `fetch` (sync and async): the `Jevlin-Rollout` and `Jevlin-Tool-Id`
+  headers of a managed rollout's calls.
+- [Rollouts](docs/rollouts.md) guide.
+
+### Changed
+
+- Docs: `keenable` is named wherever providers are listed, `balanced` is Exa, Brave, Parallel and Keenable, and run
+  keys are no longer described as beta-only.
+
 ## [0.2.2] - 2026-12-13
 
 ### Added
