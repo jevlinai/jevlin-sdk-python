@@ -572,8 +572,6 @@ class Client:
                 if resp.status is not None:
                     if ndjson and resp.status == success and not resp.error:
                         parsed = self._parsed_lines(resp.body)
-                    elif resp.status == 204 and success == 204:
-                        parsed = {}
                     else:
                         parsed, own_key_echoed = self._parsed(resp.body, guard, resp.status, key_methods is not None)
             finally:
