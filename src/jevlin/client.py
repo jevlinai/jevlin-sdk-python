@@ -27,6 +27,7 @@ from .errors import (
 from .guard import FETCH_PATH, SEARCH_PATH, DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, _finite, parse_retry_after
+from .rollouts import Rollouts, check_extra_headers, managed_headers, rollout_route_methods
 from .run_keys import RUN_KEYS_PATH, RunKeys, echoes_key, key_route_methods, scrub_keys
 from .timeutil import fmt_z, parse_cutoff
 from .transport import MAX_TIMEOUT_S, HttpResponse, Transport, UrllibTransport
@@ -278,6 +279,11 @@ class Client:
         return f"Client(base_url={getattr(self, '_base_url', None)!r}, key=<redacted>)"
 
     @property
+    def rollouts(self) -> Rollouts:
+        """Rollout outcomes, summary, export and managed rollouts. See `Rollouts`."""
+        return Rollouts(self)
+
+    @property
     def run_keys(self) -> RunKeys:
         """Pinned run keys: `mint`, `list` and `revoke`. The client's key must hold `keys:mint`."""
         return RunKeys(self)
@@ -297,6 +303,8 @@ class Client:
         view: str | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> SearchResult:
         """Search the web, or search as of a cutoff (`as_of`, `guard` or a pinned client).
 
@@ -335,7 +343,7 @@ class Client:
             body["view"] = view
         if use is not None:
             body["use"] = _valid_use(use, effective)
-        reply = self._send("POST", SEARCH_PATH, body, guard=effective)
+        reply = self._send("POST", SEARCH_PATH, body, guard=effective, headers=managed_headers(rollout_handle, tool_id))
         return SearchResult.from_wire(reply.body, request_id=reply.request_id)
 
     def fetch(
@@ -348,6 +356,8 @@ class Client:
         rollout: Mapping[str, str] | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> FetchResult:
         """Read one to five pages, live or as of a cutoff.
 
@@ -375,7 +385,7 @@ class Client:
             body["rollout"] = validate_rollout(rollout)
         if use is not None:
             body["use"] = _valid_use(use, effective)
-        reply = self._send("POST", FETCH_PATH, body, guard=effective)
+        reply = self._send("POST", FETCH_PATH, body, guard=effective, headers=managed_headers(rollout_handle, tool_id))
         return FetchResult.from_wire(reply.body, request_id=reply.request_id)
 
     # ------------------------------------------------------------------ guard selection
@@ -441,6 +451,10 @@ class Client:
         kind: str | None = None,
         success: int = 200,
         keep_message: frozenset[str] = frozenset(),
+        query: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+        ndjson: bool = False,
+        also_ok: frozenset[int] = frozenset(),
     ) -> Reply:
         """One call: the retry loop around the transport. The seam for routes this class does not wrap.
 
@@ -454,7 +468,14 @@ class Client:
         they spend nothing, so they take no limiter slot, no gate and no guard. `kind`, a `guard` or another
         method on one of them is a `ValueError`.
 
-        `success` is the one status that returns a reply: 200, or 201 on a mint (`POST /v1/run-keys`). Any other
+        The rollout routes (`/v1/rollouts`, `/v1/rollouts/outcome`, `/v1/rollouts/export`, `/v1/rollouts/summary`)
+        are recognised by path too: they spend nothing, so they take no limiter slot, no gate and no guard. `query`
+        (a mapping of text to text, URL-encoded here) and `headers` (`Jevlin-Rollout`, `Jevlin-Tool-Id`) are the
+        only ways to add either; `headers` is also allowed on search and fetch. With `ndjson` the 200 body is
+        newline-delimited JSON objects, returned as `{"lines": [...]}`.
+
+        `success` is the one status that returns a reply: 200, 201 on a mint (`POST /v1/run-keys`) or on a managed
+        rollout create (`POST /v1/rollouts`), or 204 on a managed delete (`DELETE /v1/rollouts`), whose body is empty. Any other
         2xx is an `UnexpectedResponse`. `keep_message` names service codes whose `message` the raised error keeps
         in `.message`, redacted (see `JevlinError`).
 
@@ -466,8 +487,24 @@ class Client:
             # the default guard below matches the route exactly: "/v1/search?x=1" or "/v1/search/" would slip past
             raise ValueError("a path has no query, no fragment and no trailing slash")
         key_methods = key_route_methods(path)
+        rollout_methods = rollout_route_methods(path)
+        extra = check_extra_headers(headers)
+        if query is not None and rollout_methods is None:
+            raise ValueError("only a rollout route takes a query")
+        if ndjson and (path != "/v1/rollouts/export" or method != "GET"):
+            raise ValueError("ndjson is for the rollout export only")
         bucket: str | None
-        if key_methods is not None:
+        if rollout_methods is not None:
+            if kind is not None:
+                raise ValueError("a rollout route takes no kind: it spends nothing")
+            if method not in rollout_methods:
+                raise ValueError("a rollout route takes only its own methods")
+            if method != "POST" and body is not None:
+                raise ValueError("a rollout GET or DELETE takes no body")
+            if guard is not None:
+                raise ValueError("a rollout route takes no guard")
+            bucket = None
+        elif key_methods is not None:
             if kind is not None:
                 raise ValueError("a run-key route takes no kind: it spends nothing")
             if method not in key_methods:
@@ -481,8 +518,13 @@ class Client:
             bucket = kind if kind is not None else _BUCKET_BY_PATH.get(path)
             if bucket is None or bucket not in ("search", "read"):
                 raise ValueError("a call is a search or a read")
-        if success != 200 and not (success == 201 and method == "POST" and path == RUN_KEYS_PATH):
-            raise ValueError("success is 200, or 201 on a run-key mint")
+        if success != 200 and not (
+            (success == 201 and method == "POST" and path in (RUN_KEYS_PATH, "/v1/rollouts"))
+            or (success == 204 and method == "DELETE" and path == "/v1/rollouts")
+        ):
+            raise ValueError("success is 200, 201 on a run-key mint or a managed create, or 204 on a managed delete")
+        if also_ok and not (also_ok == frozenset({200}) and success == 201 and path == "/v1/rollouts"):
+            raise ValueError("also_ok is 200, beside 201, on a managed create")
         if not isinstance(keep_message, frozenset):
             raise ValueError("keep_message is a frozenset of codes")
         if guard is None and path in _BUCKET_BY_PATH and body is not None and "as_of" in body:
@@ -493,6 +535,8 @@ class Client:
             guard = DatedGuard(as_of)
         payload = None if body is None else json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
         url = self._base_url + path
+        if query:
+            url += "?" + urllib.parse.urlencode(list(query.items()))
         policy = self._retry
         waited = 0.0
         sleeps = 0
@@ -521,12 +565,17 @@ class Client:
                     resp = self.transport.request(
                         method,
                         url,
-                        headers=self._headers(payload is not None),
+                        headers={**self._headers(payload is not None), **extra},
                         body=payload,
                         timeout_s=self._timeout_s,
                     )
                 if resp.status is not None:
-                    parsed, own_key_echoed = self._parsed(resp.body, guard, resp.status, key_methods is not None)
+                    if ndjson and resp.status == success and not resp.error:
+                        parsed = self._parsed_lines(resp.body)
+                    elif resp.status == 204 and success == 204:
+                        parsed = {}
+                    else:
+                        parsed, own_key_echoed = self._parsed(resp.body, guard, resp.status, key_methods is not None)
             finally:
                 if gate is not None and bucket is not None:
                     gate.after(_record(bucket, attempt, resp, parsed, self._unechoed))
@@ -546,7 +595,9 @@ class Client:
                 raise UnexpectedResponse(detail, status=status, request_id=rid)
             code = self._unechoed(clean_code(parsed.get("code"))) if parsed is not None and status >= 400 else None
             kept = parsed if code is not None and code in keep_message else None
-            if status == success:
+            if status == success or status in also_ok:
+                if parsed is None and success == 204:
+                    parsed = {}
                 if parsed is None:
                     raise UnexpectedResponse("response is not a JSON object", status=status, request_id=rid)
                 if guard is not None:
@@ -650,6 +701,22 @@ class Client:
         found = _json_object(body)
         echoed = key_route and self._holds_own_key(found)
         return self._scrubbed(found, guard, status), echoed
+
+    def _parsed_lines(self, body: bytes) -> dict[str, object] | None:
+        """An NDJSON body as `{"lines": [object, ...]}`, each line scrubbed of the active key; None when a line is
+        not a JSON object (the caller then refuses the answer)."""
+        lines: list[object] = []
+        for raw in body.split(b"\n"):
+            if not raw.strip():
+                continue
+            obj = _json_object(raw)
+            if obj is None:
+                return None
+            scrubbed = self._scrubbed(obj, None, 200)
+            if scrubbed is None:
+                return None
+            lines.append(scrubbed)
+        return {"lines": lines}
 
     def _scrubbed(
         self, parsed: dict[str, object] | None, guard: DatedGuard | None, status: int | None

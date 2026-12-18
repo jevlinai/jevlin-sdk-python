@@ -24,6 +24,7 @@ from .evidence import DateEvidence
 from .guard import DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, parse_retry_after
+from .rollouts import ManagedRollout, OutcomesDeleted, OutcomeStored, RolloutExportPage, Rollouts, RolloutSummary
 from .run_keys import KeyBudget, MintResult, RunKeyInfo
 from .transport import HttpResponse, Transport, UrllibTransport
 from .types import (
@@ -62,14 +63,20 @@ __all__ = [
     "KeyBudget",
     "KeySource",
     "Limiter",
+    "ManagedRollout",
     "MergedPage",
     "MintResult",
+    "OutcomeStored",
+    "OutcomesDeleted",
     "RateLimitExhausted",
     "RateLimited",
     "Reply",
     "RequestRefused",
     "RetryAfterTooLong",
     "RetryPolicy",
+    "RolloutExportPage",
+    "RolloutSummary",
+    "Rollouts",
     "RunKeyInfo",
     "RunKeyNotRevoked",
     "RunKeyMismatch",

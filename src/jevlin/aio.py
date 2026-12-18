@@ -25,6 +25,7 @@ from .client import DEFAULT_BASE_URL, Client, Gate, Limiter
 from .guard import DatedGuard
 from .keys import Secret
 from .retry import RetryPolicy
+from .rollouts import ManagedRollout, OutcomesDeleted, OutcomeStored, RolloutExportPage, RolloutSummary
 from .run_keys import KeyBudget, MintResult, RunKeyInfo
 from .transport import Transport
 from .types import FetchResult, SearchResult
@@ -146,6 +147,8 @@ class AsyncClient:
         view: str | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> SearchResult:
         """`Client.search`, in this client's pool."""
         return await self._run(
@@ -160,6 +163,8 @@ class AsyncClient:
             view=view,
             use=use,
             guard=guard,
+            rollout_handle=rollout_handle,
+            tool_id=tool_id,
         )
 
     async def fetch(
@@ -172,6 +177,8 @@ class AsyncClient:
         rollout: Mapping[str, str] | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> FetchResult:
         """`Client.fetch`, in this client's pool."""
         return await self._run(
@@ -183,7 +190,14 @@ class AsyncClient:
             rollout=rollout,
             use=use,
             guard=guard,
+            rollout_handle=rollout_handle,
+            tool_id=tool_id,
         )
+
+    @property
+    def rollouts(self) -> "AsyncRollouts":
+        """Outcomes, summary, export and managed rollouts as coroutines (see `Client.rollouts`)."""
+        return AsyncRollouts(self)
 
     @property
     def run_keys(self) -> "AsyncRunKeys":
@@ -258,3 +272,39 @@ class AsyncRunKeys:
     async def revoke(self, run_key_id: str) -> str:
         """`RunKeys.revoke`, in the client's pool."""
         return await self._owner._run(self._owner._client.run_keys.revoke, run_key_id)
+
+
+class AsyncRollouts:
+    """`AsyncClient.rollouts`: `Rollouts`' calls as coroutines, in the client's pool."""
+
+    __slots__ = ("_owner",)
+
+    def __init__(self, owner: AsyncClient) -> None:
+        self._owner = owner
+
+    def __repr__(self) -> str:
+        return f"AsyncRollouts({self._owner!r})"
+
+    async def put_outcome(self, **kwargs: Any) -> OutcomeStored:
+        """`Rollouts.put_outcome`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.put_outcome, **kwargs)
+
+    async def delete_outcomes(self, **kwargs: Any) -> OutcomesDeleted:
+        """`Rollouts.delete_outcomes`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.delete_outcomes, **kwargs)
+
+    async def summary(self, **kwargs: Any) -> RolloutSummary:
+        """`Rollouts.summary`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.summary, **kwargs)
+
+    async def export(self, **kwargs: Any) -> RolloutExportPage:
+        """`Rollouts.export`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.export, **kwargs)
+
+    async def create_managed(self, **kwargs: Any) -> ManagedRollout:
+        """`Rollouts.create_managed`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.create_managed, **kwargs)
+
+    async def delete_managed(self, rollout_handle: str) -> None:
+        """`Rollouts.delete_managed`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.delete_managed, rollout_handle)

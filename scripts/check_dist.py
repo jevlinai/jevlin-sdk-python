@@ -31,6 +31,7 @@ MODULES = (
     "guard",
     "keys",
     "retry",
+    "rollouts",
     "run_keys",
     "timeutil",
     "tools",
