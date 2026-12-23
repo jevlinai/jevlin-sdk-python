@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, get_args
 
+from .errors import UnexpectedResponse
 from .timeutil import fmt_z, parse_cutoff
 from .types import TAG_RE
 
@@ -250,8 +251,8 @@ class RolloutSummary:
 class RolloutExportPage:
     """One page of `GET /v1/rollouts/export`. `lines` are the `kind: "rollout"` lines as sent, in order;
     `other_lines` holds any line of a kind this package does not know (read `kind` and skip what you do not
-    know). `end` is the `kind: "end"` line, or None when the answer had none; its `error`, if present, means a
-    failure cut the page short: resume from `next_cursor`."""
+    know). `end` is the `kind: "end"` line (`export` refuses a page that has none; `from_wire` gives None); its
+    `error`, if present, means a failure cut the page short: resume from `next_cursor`."""
 
     lines: tuple[Mapping[str, object], ...]
     other_lines: tuple[Mapping[str, object], ...]
@@ -388,12 +389,27 @@ class Rollouts:
         rollout and a closing `kind: "end"` line. Page with `next_cursor` (empty on the last page). The page is
         read whole into memory and can come near 96 MiB (the default transport reads at most 128 MiB of it, then
         raises `UnexpectedResponse`), within the client's `timeout_s`: keep `limit` small for read-heavy
-        rollouts, or export one by `rollout_id`."""
+        rollouts, or export one by `rollout_id`. In memory a page takes several times its size.
+
+        A page with no end line was cut short and is an `UnexpectedResponse`, never taken for the last page: ask
+        again from the same cursor with a smaller `limit` or a longer `timeout_s`. On a page whose end line has an
+        `error`, the line the failure cut is left out.
+
+        No date guard checks an export: its documents are returned as stored, a live search's included, so do not
+        hand them to a policy that must not see past a cutoff."""
         query = _read_query(question_id, group_id, since, until, cursor, limit, view, rollout_handle, max_limit=100)
         if rollout_id is not None:
             query["rollout_id"] = _id("rollout_id", rollout_id)
         reply = self._client._send("GET", EXPORT_PATH, None, query=query, ndjson=True)
-        return RolloutExportPage.from_wire(reply.body, request_id=reply.request_id)
+        page = RolloutExportPage.from_wire(reply.body, request_id=reply.request_id)
+        if page.end is None:
+            raise UnexpectedResponse(
+                "the export page was cut short (it has no end line): ask again from the same cursor with a smaller "
+                "limit or a longer timeout_s",
+                status=reply.status,
+                request_id=reply.request_id,
+            )
+        return page
 
     def create_managed(
         self,

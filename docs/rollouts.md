@@ -64,11 +64,17 @@ more = page.next_cursor
 `export` returns one page of the NDJSON export: `lines` are the `kind: "rollout"` lines as sent, `end` is the closing
 line (its `error`, if present, means a failure cut the page short: resume from `next_cursor`), and `other_lines`
 holds any line of a kind this package does not know. Read `kind` on every line and on every step, and skip what you
-do not know. The page is read whole into memory. One rollout's line can hold 64 MiB and a page can come near 96 MiB; the
+do not know. On a page whose end line has an `error`, the line the failure cut is left out.
+
+A page with no end line was cut short and is **not** the last page: `export` raises `UnexpectedResponse`. Ask again
+from the same cursor with a smaller `limit`, or give the client a longer `timeout_s`. The page is read whole into memory. One rollout's line can hold 64 MiB and a page can come near 96 MiB; the
 transport reads at most 128 MiB of an export (`UnexpectedResponse` past it), and the whole page must arrive within
-`timeout_s`. So keep `limit` small for read-heavy rollouts, export one with `rollout_id`, or give the client a longer
-`timeout_s`. The documents are third-party search results
-and remain subject to their providers' terms.
+`timeout_s`. In memory a page takes several times its size. So keep `limit` small for read-heavy rollouts, export one
+with `rollout_id`, or give the client a longer `timeout_s`.
+
+**No date guard covers an export.** Like a trace, its documents are returned as stored, a live search's included, so
+do not hand them to a policy that must not see past a cutoff. They are third-party search results and remain subject
+to their providers' terms.
 
 ## Managed rollouts
 

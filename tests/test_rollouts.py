@@ -199,13 +199,50 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(page.end, END)
         self.assertEqual(page.next_cursor, "c2")
 
-    def test_export_limit_is_at_most_100_and_a_bad_line_is_refused(self) -> None:
-        t = FakeTransport(HttpResponse(status=200, body=b'{"kind":"end"}\nnot json\n'))
-        r = make_client(t).rollouts
+    def test_export_limit_is_at_most_100(self) -> None:
+        t = FakeTransport()
         with self.assertRaises(ValueError):
-            r.export(limit=101)
-        with self.assertRaises(UnexpectedResponse):
-            r.export()
+            make_client(t).rollouts.export(limit=101)
+        self.assertEqual(t.calls, [])
+
+    def test_an_unreadable_line_is_refused_unless_the_end_line_says_the_page_failed(self) -> None:
+        whole, cut = json.dumps(LINE).encode(), json.dumps(LINE).encode()[:25]
+        for name, lines in (
+            ("no end error", [whole, cut, json.dumps(END).encode()]),
+            ("unreadable last line", [json.dumps({**END, "error": {"code": "x"}}).encode(), cut]),
+            ("error null", [cut, json.dumps({**END, "error": None}).encode()]),
+            ("error on another kind", [cut, b'{"kind":"rollout","error":{}}']),
+            ("no end line", [whole, cut]),
+        ):
+            t = FakeTransport(HttpResponse(status=200, body=b"\n".join(lines) + b"\n"))
+            with self.subTest(name), self.assertRaises(UnexpectedResponse):
+                make_client(t).rollouts.export()
+
+    def test_a_failed_page_keeps_its_whole_lines_and_its_cursor(self) -> None:
+        # the contract's shape: a whole line, the line the failure cut, then the end line with `error`
+        end = {**END, "error": {"code": "rollouts_store_failed", "message": "synthetic"}}
+        body = b"\n".join([json.dumps(LINE).encode(), json.dumps(LINE).encode()[:25], json.dumps(end).encode()]) + b"\n"
+        page = make_client(FakeTransport(HttpResponse(status=200, body=body))).rollouts.export()
+        self.assertEqual((list(page.lines), list(page.other_lines)), ([LINE], []))
+        self.assertEqual((page.end, page.next_cursor), (end, "c2"))
+
+    def test_a_page_without_an_end_line_is_not_the_last_page(self) -> None:
+        for name, body in (
+            ("empty", b""),
+            ("whole lines", json.dumps(LINE).encode() + b"\n"),
+            ("one object", b'{"detail":"synthetic"}'),
+        ):
+            t = FakeTransport(HttpResponse(status=200, body=body, headers={"x-request-id": "req-7"}))
+            with self.subTest(name), self.assertRaises(UnexpectedResponse) as cm:
+                make_client(t).rollouts.export(cursor="c1")
+            self.assertEqual((cm.exception.status, cm.exception.request_id), (200, "req-7"))
+            self.assertIn("cut short", str(cm.exception))
+            self.assertIn("same cursor with a smaller limit or a longer timeout_s", str(cm.exception))
+            self.assertEqual(len(t.calls), 1)
+
+    def test_the_last_end_line_is_the_pages(self) -> None:
+        t = FakeTransport(ndjson({**END, "next_cursor": "early"}, END))
+        self.assertEqual(make_client(t).rollouts.export().next_cursor, "c2")
 
     def test_an_export_error_is_still_one_json_object(self) -> None:
         t = FakeTransport(status(403, None, "rollouts_require_retention"))

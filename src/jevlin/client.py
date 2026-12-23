@@ -763,13 +763,17 @@ class Client:
 
     def _parsed_lines(self, body: bytes) -> dict[str, object] | None:
         """An NDJSON body as `{"lines": [object, ...]}`, each line scrubbed of the active key; None when a line is
-        not a JSON object (the caller then refuses the answer)."""
+        not a JSON object (the caller then refuses the answer). On a page whose last line is a `kind: "end"` object
+        with an `error`, the service says a failure cut it: a line that does not parse is left out instead."""
+        rows = [row for row in body.split(b"\n") if row.strip()]
+        last = _json_object(rows[-1]) if rows else None
+        failed = last is not None and last.get("kind") == "end" and last.get("error") is not None
         lines: list[object] = []
-        for raw in body.split(b"\n"):
-            if not raw.strip():
-                continue
+        for raw in rows:
             obj = _json_object(raw)
             if obj is None:
+                if failed:
+                    continue
                 return None
             scrubbed = self._scrubbed(obj, None, 200)
             if scrubbed is None:
