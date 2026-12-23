@@ -10,7 +10,7 @@
 
 On the hosted service one call can ask multiple engines such as Exa, Brave, Parallel, Keenable, Perplexity, Serper and TinyFish, depending on the tier you choose. One account and one key cover all of them: the router holds the engine keys, so you need none of your own.
 
-The Python package adds what training and evaluation need: dated search, which returns the web as it was at a cutoff and refuses anything from after it, and ready-made search and read tools for agent and RL frameworks (OpenAI tool calls, MCP, TRL, veRL, verifiers). It uses the standard library only, on Python 3.11 or later. For coding agents such as Claude Code, Cursor and Codex, use the [jevlin CLI](https://docs.jevlin.ai/quickstart). Plans and prices are at [jevlin.ai](https://jevlin.ai).
+The Python package adds what training and evaluation need: dated search, which returns the web as it was at a cutoff and refuses anything from after it, and ready-made search and read tools for agents and RL, with examples for OpenAI tool calls, MCP, TRL and veRL and an environment for verifiers. The MCP example and the verifiers environment have been run against the live service; the OpenAI, TRL and veRL examples are checked offline only. It uses the standard library only, on Python 3.11 or later. For coding agents such as Claude Code, Cursor and Codex, use the [jevlin CLI](https://docs.jevlin.ai/quickstart). Plans and prices are at [jevlin.ai](https://jevlin.ai).
 
 ## How do I install it?
 

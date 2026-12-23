@@ -1,6 +1,6 @@
 # Examples
 
-Short files that give an agent or RL framework dated web search as a tool, on top of `jevlin.tools` (`ToolSet` and `AsyncToolSet`, in jevlin 0.2.0 or later). They are not part of the installed package, and nothing here has been run against a live API or a live trainer in this repository: the tests check structure only (see `tests/test_examples.py`). Each file starts with an inline script header (PEP 723) that pins its framework, so `uv run examples/openai_tools.py` can resolve it; read the file before you run it.
+Short files that give an agent or RL framework dated web search as a tool, on top of `jevlin.tools` (`ToolSet` and `AsyncToolSet`, in jevlin 0.2.0 or later). They are not part of the installed package, and the tests check their structure only (see `tests/test_examples.py`). `mcp_server.py` has been run once by hand against the live service, with an MCP client calling both tools (2026-12-23). The OpenAI, TRL and veRL examples have not been run against a live API or a live trainer. Each file starts with an inline script header (PEP 723) that pins its framework, so `uv run examples/openai_tools.py` can resolve it; read the file before you run it.
 
 In every example the operator sets the cutoff (a flag or the `JEVLIN_AS_OF` variable); no tool takes a date, a cutoff or a provider from the model. Keys come from `JEVLIN_API_KEY` or a key file named by `JEVLIN_KEY_FILE`, and are never printed.
 

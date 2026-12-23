@@ -2,7 +2,7 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
-## [0.3.0] - 2026-12-23
+## [0.3.0] - 2026-12-24
 
 ### Added
 
@@ -31,6 +31,8 @@ All notable changes to this package are listed here, in the style of Keep a Chan
 
 - Docs: `keenable` is named wherever providers are listed, `balanced` is Exa, Brave, Parallel and Keenable, and run
   keys are described as live.
+- Docs: the README says which framework examples have been run against the live service, and the environment's README
+  says that `vf-run`'s printed mean counts a rollout the tools stopped as 0.
 
 ## [0.2.2] - 2026-12-13
 

@@ -79,13 +79,13 @@ The options, under `"task"` in Python, and under `--env.taskset.task.` on the co
 - The task's prompt is `render_prompt(item)`, as the user message, with no system prompt.
 - With search on, the rollout gets its own tool server (`toolset.py`), with one `ToolSet` dated at the item's `as_of`. The model sees `search` and `read` with the tool layer's own descriptions, and neither takes a date.
 - The reward, `correct`, is `reward(item, final_reply)`, 1.0 or 0.0. Two metrics count the searches and reads sent.
-- An error the tool layer raises to the operator stops the rollout: a refused key, a result from a later day (`SnapshotGuardError`), a configuration error. The model gets `episode stopped` and none of the error's text. The rollout ends before its next model call, with no reward, and is dropped from reward means and training batches.
+- An error the tool layer raises to the operator stops the rollout: a refused key, a result from a later day (`SnapshotGuardError`), a configuration error. The model gets `episode stopped` and none of the error's text. The rollout ends before its next model call, unscored, and its trace is marked `dropped`, which tells a trainer to leave it out of reward means and training batches. **`vf-run` does not leave it out:** the mean it prints counts a dropped rollout as 0 and its episode as ok (verifiers 0.5.1). Before you use that mean, look for `dropped=` in the log or a `dropped` that is not null in `traces.jsonl`.
 
 **Network on your machine.** Setting up the stock `null` harness needs network access: before its first rollout, it installs its chat program's dependencies with `uv` (and installs `uv` if it is missing). The tool server reaches only the Jevlin API.
 
 **Platforms.** `uv.lock` covers CPython on Linux and macOS. Windows and PyPy are not locked.
 
-**No live run has been made.** Neither the verifiers environment nor the tools have run against the live Jevlin API or a model. Everything here is tested offline (see [Tests](#tests)), and no test runs a rollout through a harness.
+**One small live run has been made** (2026-12-23), with `vf-run`, the `null` harness, a small hosted model and the live Jevlin API: three questions with search, the same three without, and three with a refused key. The first six rollouts finished, and their six searches returned nothing dated after the cutoff; the refused key stopped the other three. The model never chose to read a page, so `read` has not run through the harness. It answered the same two of three with and without search, so the run shows that the environment works and nothing about what search adds. The automated tests are offline (see [Tests](#tests)), and none runs a rollout through a harness.
 
 ## Running it with your own agent loop
 
