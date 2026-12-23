@@ -39,7 +39,7 @@ The **no-search baseline** separates the two. It gives the same model the same p
 
 ## Running it with verifiers
 
-The package is a [verifiers](https://github.com/PrimeIntellect-ai/verifiers) 0.5.0 taskset with the id `jevlin-dated-search`. It brings no harness of its own: run it with verifiers' stock `null` harness, a chat loop that offers the model the two tools. verifiers' defaults are the `bash` harness and a Prime sandbox, so choose the harness and a local runtime in the config:
+The package is a [verifiers](https://github.com/PrimeIntellect-ai/verifiers) 0.5.1 taskset with the id `jevlin-dated-search`. It brings no harness of its own: run it with verifiers' stock `null` harness, a chat loop that offers the model the two tools. verifiers' defaults are the `bash` harness and a Prime sandbox, so choose the harness and a local runtime in the config:
 
 ```
 vf-run jevlin-dated-search \
@@ -83,7 +83,7 @@ The options, under `"task"` in Python, and under `--env.taskset.task.` on the co
 
 **Network on your machine.** Setting up the stock `null` harness needs network access: before its first rollout, it installs its chat program's dependencies with `uv` (and installs `uv` if it is missing). The tool server reaches only the Jevlin API.
 
-**Platforms.** `uv.lock` covers Linux and macOS. Windows is not locked.
+**Platforms.** `uv.lock` covers CPython on Linux and macOS. Windows and PyPy are not locked.
 
 **No live run has been made.** Neither the verifiers environment nor the tools have run against the live Jevlin API or a model. Everything here is tested offline (see [Tests](#tests)), and no test runs a rollout through a harness.
 
@@ -139,7 +139,7 @@ The policy model's training data must end before these events (January to May 20
 | `jevlin_dated_search/toolset.py` | The verifiers tool server: `search` and `read` per rollout |
 | `jevlin_dated_search/data/tasks.jsonl` | The 46 questions |
 | `scripts/copy_tasks.py` | Writes the task file from the full task-set file |
-| `uv.lock` | The locked dependencies, for Linux and macOS |
+| `uv.lock` | The locked dependencies, for CPython on Linux and macOS |
 | `tests/` | The tests, against a fake Jevlin API |
 
 ## Tests
@@ -152,4 +152,4 @@ PYTHONPATH=src python -m unittest discover -s environments/jevlin_dated_search/t
 
 The tests make no network call: a tripwire refuses any connection, and every Jevlin call goes to a fake API that answers with placeholder pages. They cover the task file, the prompt, the answer line, the scorer, the cutoff of every call, the answer-key guard, the key, and whole episodes with a scripted model.
 
-`tests/test_verifiers.py` runs only where verifiers imports, and skips otherwise. Run with verifiers 0.5.0 on the path, it checks that verifiers' own loader finds the taskset and loads the 46 tasks; that the key file's path reaches each tool server absolute, and that a missing file, one others can read or a symlink is refused before any rollout; that the tool server's tools send each item's cutoff, keep the budget and the guard over the fake API, and answer exactly as the tool layer does; that an operator error, or a server whose setup never ran, stops the rollout and shows the model nothing; and the reward, metrics and stop on finished traces. It runs no rollout: the harness's setup needs network.
+`tests/test_verifiers.py` runs only where verifiers imports, and skips otherwise. Run with verifiers 0.5.1 on the path, it checks that verifiers' own loader finds the taskset and loads the 46 tasks; that the key file's path reaches each tool server absolute, and that a missing file, one others can read or a symlink is refused before any rollout; that the tool server's tools send each item's cutoff, keep the budget and the guard over the fake API, and answer exactly as the tool layer does; that an operator error, or a server whose setup never ran, stops the rollout and shows the model nothing; and the reward, metrics and stop on finished traces. It runs no rollout: the harness's setup needs network.
