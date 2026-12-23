@@ -92,6 +92,10 @@ class ListTests(unittest.TestCase):
         self.assertEqual((row.as_of, row.rollout), ("2025-01-01T00:00:00Z", SUMMARY_ROW["rollout"]))
         self.assertEqual((page.raw["later_field"], row.raw["later_field"]), ("x", 7))
 
+    def test_the_two_flags_are_read_apart(self) -> None:
+        row = TraceSummary.from_wire({"cache_hit": True, "deadline_hit": False})
+        self.assertEqual((row.cache_hit, row.deadline_hit), (True, False))
+
     def test_absent_fields_are_tolerated(self) -> None:
         row = TraceSummary.from_wire({})
         self.assertEqual((row.trace_id, row.query, row.chosen, row.as_of, row.rollout), ("", None, None, None, None))
@@ -197,6 +201,18 @@ class FeedbackTests(unittest.TestCase):
             with self.subTest(body=body, error=error):
                 make_client(t).feedback(TRACE_ID, [{"type": "judge.agree"}])
                 self.assertEqual(len(t.calls), 1)
+
+    def test_a_202_body_is_not_read(self) -> None:
+        # two object keys that would be equal once the client's key is removed: refused if the body were read
+        body = ('{"%s":1,"<redacted>":2}' % SENTINEL).encode()
+        make_client(FakeTransport(HttpResponse(status=202, body=body))).feedback(TRACE_ID, [{"type": "judge.agree"}])
+
+    def test_a_result_event_without_a_url_is_refused(self) -> None:
+        t = FakeTransport(ACCEPTED)
+        for kind in ("result.fetched", "result.cited", "result.rejected"):
+            with self.subTest(kind), self.assertRaises(ValueError):
+                make_client(t).feedback(TRACE_ID, [{"type": kind}])
+        self.assertEqual(t.calls, [])
 
     def test_a_200_is_not_the_answer_to_feedback(self) -> None:
         with self.assertRaises(UnexpectedResponse):
