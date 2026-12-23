@@ -104,6 +104,10 @@ def _mapping(v: object) -> Mapping[str, object]:
     return v if isinstance(v, dict) else {}
 
 
+def _strings(v: object) -> tuple[str, ...]:
+    return tuple(x for x in v if isinstance(x, str)) if isinstance(v, list) else ()
+
+
 def _maps(v: object) -> tuple[Mapping[str, object], ...]:
     return tuple(x for x in v if isinstance(x, dict)) if isinstance(v, list) else ()
 

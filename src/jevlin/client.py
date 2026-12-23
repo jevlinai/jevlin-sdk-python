@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 from ._version import __version__
+from .account import Account, FastSets, Limits, account_route_methods, get_account, get_fast_sets
 from .errors import (
     AuthError,
     JevlinError,
@@ -30,6 +31,15 @@ from .retry import RetryPolicy, _finite, parse_retry_after
 from .rollouts import Rollouts, check_extra_headers, managed_headers, rollout_route_methods
 from .run_keys import RUN_KEYS_PATH, RunKeys, echoes_key, key_route_methods, scrub_keys
 from .timeutil import fmt_z, parse_cutoff
+from .traces import (
+    FEEDBACK_PATH,
+    TRACES_PATH,
+    FeedbackEvent,
+    Traces,
+    logged_path,
+    send_feedback,
+    trace_route_methods,
+)
 from .transport import MAX_TIMEOUT_S, HttpResponse, Transport, UrllibTransport
 from .types import SOURCE_ID_RE, CallRecord, FetchResult, SearchResult, validate_rollout
 
@@ -288,7 +298,35 @@ class Client:
         """Pinned run keys: `mint`, `list` and `revoke`. The client's key must hold `keys:mint`."""
         return RunKeys(self)
 
+    @property
+    def traces(self) -> Traces:
+        """Your stored requests: `list` and `get`. No date guard covers them. See `Traces`."""
+        return Traces(self)
+
+    @property
+    def limits(self) -> Limits:
+        """The project's own spend caps: `get` and `set`. See `Limits`."""
+        return Limits(self)
+
     # ------------------------------------------------------------------ public calls
+
+    def account(self) -> Account:
+        """`GET /v1/account` (key scope `read`): the calling key, its rate, spend, caps and retention."""
+        return get_account(self)
+
+    def fast_sets(self) -> FastSets:
+        """`GET /v1/fast-sets` (key scope `read` or `search`): the fast presets the service offers."""
+        return get_fast_sets(self)
+
+    def feedback(self, trace_id: str, events: Sequence[FeedbackEvent | Mapping[str, str | None]]) -> None:
+        """`POST /v1/feedback` (key scope `search`): label one of your own traces with 1 to 64 events, each a
+        `FeedbackEvent` or a mapping of `type`, `url` and `provider`. `url` is required for the `result.*` types.
+        The service answers 202. The service refuses a pinned run key (`403 pinned_key_dated_only`).
+
+        Only a 429 is retried. A 5xx raises `ServerError` at once, and a lost connection or a timeout raises
+        `TransportError` (as for every call): the labels may then be recorded or not, and sending them again can
+        record them twice."""
+        send_feedback(self, trace_id, events)
 
     def search(
         self,
@@ -474,10 +512,15 @@ class Client:
         only ways to add either; `headers` is also allowed on search and fetch. With `ndjson` the 200 body is
         newline-delimited JSON objects, returned as `{"lines": [...]}`.
 
+        The trace, feedback, account, limits and fast-set routes (`/v1/traces`, `/v1/traces/{id}`, `/v1/feedback`,
+        `/v1/account`, `/v1/limits`, `/v1/fast-sets`) are recognised by path in the same way, with the same
+        refusals; of them only `GET /v1/traces` takes a `query`.
+
         `success` is the one status that returns a reply: 200, 201 on a mint (`POST /v1/run-keys`) or on a managed
-        rollout create (`POST /v1/rollouts`), or 204 on a managed delete (`DELETE /v1/rollouts`), whose body is empty. Any other
-        2xx is an `UnexpectedResponse`. `keep_message` names service codes whose `message` the raised error keeps
-        in `.message`, redacted (see `JevlinError`).
+        rollout create (`POST /v1/rollouts`), 202 on feedback (`POST /v1/feedback`, whose body is not read), or 204
+        on a managed delete (`DELETE /v1/rollouts`), whose body is empty. Any other 2xx is an `UnexpectedResponse`.
+        `keep_message` names service codes whose `message` the raised error keeps in `.message`, redacted (see
+        `JevlinError`).
 
         A search or fetch body with `as_of` and no `guard` gets `DatedGuard(body["as_of"])`. Other routes get no
         default guard (a guard covers only the two dated routes). A
@@ -488,9 +531,10 @@ class Client:
             raise ValueError("a path has no query, no fragment and no trailing slash")
         key_methods = key_route_methods(path)
         rollout_methods = rollout_route_methods(path)
+        own_methods = trace_route_methods(path) or account_route_methods(path)
         extra = check_extra_headers(headers)
-        if query is not None and rollout_methods is None:
-            raise ValueError("only a rollout route takes a query")
+        if query is not None and rollout_methods is None and not (path == TRACES_PATH and method == "GET"):
+            raise ValueError("only a rollout route and the trace listing take a query")
         if ndjson and (path != "/v1/rollouts/export" or method != "GET"):
             raise ValueError("ndjson is for the rollout export only")
         bucket: str | None
@@ -514,15 +558,28 @@ class Client:
             if guard is not None:
                 raise ValueError("a run-key route takes no guard")
             bucket = None
+        elif own_methods is not None:
+            if kind is not None:
+                raise ValueError("this route takes no kind: it spends nothing")
+            if method not in own_methods:
+                raise ValueError("this route takes only its own methods")
+            if method != "POST" and body is not None:
+                raise ValueError("a GET takes no body")
+            if guard is not None:
+                raise ValueError("this route takes no guard")
+            bucket = None
         else:
             bucket = kind if kind is not None else _BUCKET_BY_PATH.get(path)
             if bucket is None or bucket not in ("search", "read"):
                 raise ValueError("a call is a search or a read")
         if success != 200 and not (
             (success == 201 and method == "POST" and path in (RUN_KEYS_PATH, "/v1/rollouts"))
+            or (success == 202 and method == "POST" and path == FEEDBACK_PATH)
             or (success == 204 and method == "DELETE" and path == "/v1/rollouts")
         ):
-            raise ValueError("success is 200, 201 on a run-key mint or a managed create, or 204 on a managed delete")
+            raise ValueError(
+                "success is 200, 201 on a run-key mint or a managed create, 202 on feedback, or 204 on a managed delete"
+            )
         if also_ok and not (also_ok == frozenset({200}) and success == 201 and path == "/v1/rollouts"):
             raise ValueError("also_ok is 200, beside 201, on a managed create")
         if not isinstance(keep_message, frozenset):
@@ -543,6 +600,7 @@ class Client:
         attempt = 0
         retried_5xx = False
         wait: float | None = None
+        shown = logged_path(path)
         while True:
             if wait is not None:
                 self._sleep(wait)
@@ -569,7 +627,7 @@ class Client:
                         body=payload,
                         timeout_s=self._timeout_s,
                     )
-                if resp.status is not None:
+                if resp.status is not None and not (resp.status == success == 202):
                     if ndjson and resp.status == success and not resp.error:
                         parsed = self._parsed_lines(resp.body)
                     else:
@@ -580,13 +638,16 @@ class Client:
             if resp is None:  # not reached: the call above either returned or raised
                 raise TransportError(None)
             status = resp.status
-            log.debug("%s %s status=%s attempt=%d", method, path, status, attempt)
+            log.debug("%s %s status=%s attempt=%d", method, shown, status, attempt)
             if status is None:
                 raise TransportError(resp.error)
             if isinstance(status, bool) or not isinstance(status, int):
                 raise UnexpectedResponse("status is not an integer")
             rheaders = {k.lower(): v for k, v in resp.headers.items()}
             rid = _request_id(parsed, rheaders, self._unechoed)
+            if status == success == 202:
+                # accepted, whatever the body: raising here would invite a resend that records the labels twice
+                return Reply({}, rid, status, rheaders)
             if resp.error is not None:
                 # a response arrived but was not kept (over the body cap): its status is in the call record
                 detail = "response body too large" if resp.error == "body too large" else "response not read"
@@ -614,7 +675,7 @@ class Client:
                 self._check_ceiling(v, status, code, rid)
                 wait = max(v, step) if v is not None else step
                 self._check_total(waited, wait, v, status, code, rid)
-                log.debug("%s %s retry wait_s=%g", method, path, wait)
+                log.debug("%s %s retry wait_s=%g", method, shown, wait)
                 continue
             if 400 <= status < 500:
                 raise self._keep(RequestRefused(status=status, code=code, request_id=rid), kept)
@@ -626,7 +687,7 @@ class Client:
                 wait = max(v, policy.base_wait_s) if v is not None else step
                 self._check_total(waited, wait, v, status, code, rid)
                 retried_5xx = True
-                log.debug("%s %s retry wait_s=%g", method, path, wait)
+                log.debug("%s %s retry wait_s=%g", method, shown, wait)
                 continue
             raise UnexpectedResponse("unexpected status", status=status, request_id=rid)
 

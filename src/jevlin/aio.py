@@ -21,12 +21,14 @@ from collections.abc import Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Any, TypeVar
 
+from .account import Account, FastSets, LimitsState
 from .client import DEFAULT_BASE_URL, Client, Gate, Limiter
 from .guard import DatedGuard
 from .keys import Secret
 from .retry import RetryPolicy
 from .rollouts import ManagedRollout, OutcomesDeleted, OutcomeStored, RolloutExportPage, RolloutSummary
 from .run_keys import KeyBudget, MintResult, RunKeyInfo
+from .traces import FeedbackEvent, Trace, TracePage
 from .transport import Transport
 from .types import FetchResult, SearchResult
 
@@ -42,8 +44,8 @@ def _concurrency(value: object) -> int:
 
 
 class AsyncClient:
-    """The client's calls as coroutines: `search`, `fetch`, and `run_keys` (`mint`, `list`, `revoke`), each with
-    the parameters of the synchronous method.
+    """The client's calls as coroutines: `search`, `fetch`, `feedback`, `account`, `fast_sets`, and those of
+    `rollouts`, `run_keys`, `traces` and `limits`, each with the parameters of the synchronous method.
 
     `AsyncClient` takes `Client`'s parameters, with the same defaults (`base_url=DEFAULT_BASE_URL`, `key=None` for
     the `JEVLIN_API_KEY` variable), and builds one `Client` from them; `AsyncClient.from_client(client)` wraps one
@@ -194,6 +196,28 @@ class AsyncClient:
             tool_id=tool_id,
         )
 
+    async def account(self) -> Account:
+        """`Client.account`, in this client's pool."""
+        return await self._run(self._client.account)
+
+    async def fast_sets(self) -> FastSets:
+        """`Client.fast_sets`, in this client's pool."""
+        return await self._run(self._client.fast_sets)
+
+    async def feedback(self, trace_id: str, events: Sequence[FeedbackEvent | Mapping[str, str | None]]) -> None:
+        """`Client.feedback`, in this client's pool."""
+        return await self._run(self._client.feedback, trace_id, events)
+
+    @property
+    def traces(self) -> "AsyncTraces":
+        """Your stored requests as coroutines (see `Client.traces`). No date guard covers them."""
+        return AsyncTraces(self)
+
+    @property
+    def limits(self) -> "AsyncLimits":
+        """The project's own spend caps as coroutines (see `Client.limits`)."""
+        return AsyncLimits(self)
+
     @property
     def rollouts(self) -> "AsyncRollouts":
         """Outcomes, summary, export and managed rollouts as coroutines (see `Client.rollouts`)."""
@@ -308,3 +332,63 @@ class AsyncRollouts:
     async def delete_managed(self, rollout_handle: str) -> None:
         """`Rollouts.delete_managed`, in the client's pool."""
         return await self._owner._run(self._owner._client.rollouts.delete_managed, rollout_handle)
+
+
+class AsyncTraces:
+    """`AsyncClient.traces`: `Traces`' calls as coroutines, in the client's pool."""
+
+    __slots__ = ("_owner",)
+
+    def __init__(self, owner: AsyncClient) -> None:
+        self._owner = owner
+
+    def __repr__(self) -> str:
+        return f"AsyncTraces({self._owner!r})"
+
+    async def list(
+        self,
+        *,
+        limit: int | None = None,
+        before: dt.datetime | str | None = None,
+        since: dt.datetime | str | None = None,
+        until: dt.datetime | str | None = None,
+    ) -> TracePage:
+        """`Traces.list`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.traces.list, limit=limit, before=before, since=since, until=until
+        )
+
+    async def get(self, trace_id: str) -> Trace:
+        """`Traces.get`, in the client's pool. No date guard checks the stored answer."""
+        return await self._owner._run(self._owner._client.traces.get, trace_id)
+
+
+class AsyncLimits:
+    """`AsyncClient.limits`: `Limits`' calls as coroutines, in the client's pool."""
+
+    __slots__ = ("_owner",)
+
+    def __init__(self, owner: AsyncClient) -> None:
+        self._owner = owner
+
+    def __repr__(self) -> str:
+        return f"AsyncLimits({self._owner!r})"
+
+    async def get(self) -> LimitsState:
+        """`Limits.get`, in the client's pool."""
+        return await self._owner._run(self._owner._client.limits.get)
+
+    async def set(
+        self,
+        *,
+        daily_micros: int | None = None,
+        weekly_micros: int | None = None,
+        monthly_micros: int | None = None,
+    ) -> LimitsState:
+        """`Limits.set`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.limits.set,
+            daily_micros=daily_micros,
+            weekly_micros=weekly_micros,
+            monthly_micros=monthly_micros,
+        )
