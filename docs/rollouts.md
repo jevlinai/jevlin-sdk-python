@@ -1,5 +1,7 @@
 # Rollouts
 
+`client.rollouts`, and `rollout_handle` on a search or a page read, need jevlin 0.3.0 or later.
+
 A rollout is one attempt at one question. Tag your searches and page reads with `rollout=` ([Search](search.md)),
 then attach the answer, the outcome and a reward afterwards, and read the whole record back. These calls spend
 nothing and take no limiter slot or gate. They need a key with the `search` scope (writes) or `read` scope (summary

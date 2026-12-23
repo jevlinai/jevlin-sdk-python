@@ -1,5 +1,7 @@
 # Account, limits, traces and feedback
 
+The calls in this guide need jevlin 0.3.0 or later.
+
 These calls read your account and your stored requests, set your own spend caps and label results. They spend
 nothing and take no limiter slot or gate. Each needs a key with the scope named below (a key with no scopes may make
 all of them). A [run key](run-keys.md) may read the account, the limits and the fast presets; the service refuses it

@@ -2,7 +2,7 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-23
 
 ### Added
 
