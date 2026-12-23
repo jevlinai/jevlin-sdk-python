@@ -275,6 +275,7 @@ class ReadTests(unittest.TestCase):
             ("error null", [cut, json.dumps({**END, "error": None}).encode()]),
             ("error on another kind", [cut, b'{"kind":"rollout","error":{}}']),
             ("no end line", [whole, cut]),
+            ("an error after the end line", [cut, json.dumps(END).encode(), b'{"kind":"rollout","error":{}}']),
         ):
             t = FakeTransport(HttpResponse(status=200, body=b"\n".join(lines) + b"\n"))
             with self.subTest(name), self.assertRaises(UnexpectedResponse):
@@ -453,6 +454,12 @@ class ManagedCallTests(unittest.TestCase):
                 else:
                     client.fetch(["https://example.com/a"], as_of=CUTOFF, rollout_handle=HANDLE, tool_id="r1")
 
+    def test_a_callers_guard_still_checks_a_managed_search(self) -> None:
+        guard = DatedGuard(CUTOFF, allowed_providers=("keenable",))  # the answer is from another provider
+        client = make_client(FakeTransport(ok(search_body())))
+        with self.assertRaises(SnapshotGuardError):
+            client.search("q", guard=guard, rollout_handle=HANDLE, tool_id="s1")
+
     def test_a_handle_and_a_tool_id_go_together_and_are_well_formed(self) -> None:
         t = FakeTransport()
         client = make_client(t)
@@ -620,6 +627,10 @@ class SpendFreeTests(unittest.TestCase):
         for name, call in cases:
             with self.subTest(name), self.assertRaises(ValueError):
                 call()
+        with self.assertRaisesRegex(ValueError, "reward must be a finite number"):  # not the JSON encoder's refusal
+            r.put_outcome(**outcome, reward=float("-inf"))
+        with self.assertRaises(ValueError):
+            r.summary(cursor="")
         self.assertEqual(t.calls, [])
 
     def test_a_create_sends_its_cutoff_in_utc(self) -> None:

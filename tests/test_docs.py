@@ -392,6 +392,7 @@ class GuideSizeTests(unittest.TestCase):
 
     def test_the_stated_sizes(self) -> None:
         client = make_client(FakeTransport())
+        self.assertEqual(self.stated("rollouts.md", r"reads at most (\d+) MiB of an export") * 1024 * 1024, MAX_EXPORT_BYTES)
         self.assertEqual(self.stated("rollouts.md", r"each at most (\d+) KiB") * 1024, MAX_OUTCOME_BYTES)
         managed: dict[str, Any] = {"question_id": "q", "rollout_id": "r", "arm": "a", "as_of": "2026-01-01T00:00:00Z"}
         cases: tuple[tuple[str, str, Callable[[int], object]], ...] = (
