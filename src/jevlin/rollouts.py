@@ -73,6 +73,13 @@ def managed_headers(rollout_handle: str | None, tool_id: str | None) -> dict[str
     return headers
 
 
+def tool_call_headers(rollout_handle: str | None, tool_id: str | None) -> dict[str, str]:
+    """The headers of a managed rollout's search or page read, which takes both or neither."""
+    if (rollout_handle is None) != (tool_id is None):
+        raise ValueError("rollout_handle and tool_id go together on a search and a page read")
+    return managed_headers(rollout_handle, tool_id)
+
+
 def _id(name: str, value: object) -> str:
     if not isinstance(value, str) or not TAG_RE.fullmatch(value):
         raise ValueError(f"{name} must be 1-128 of [A-Za-z0-9._:-]")
@@ -424,9 +431,16 @@ class Rollouts:
         search_provider: SearchProvider | None = None,
     ) -> ManagedRollout:
         """`POST /v1/rollouts`: a managed rollout pinned to `as_of`, held to `max_searches` (0 to 5) and
-        `max_reads` (0 to 3). Send `rollout_handle` as `Jevlin-Rollout` on `search`, `fetch` and `put_outcome`.
-        An exact retry is the same handle (`created` is False). A deployment without managed rollouts answers
-        `403 managed_rollouts_disabled`.
+        `max_reads` (0 to 3). Pass the answer's `rollout_handle` to `search` and `fetch`, each with a `tool_id`, and
+        to `put_outcome`, which closes the rollout. An exact retry is the same handle. `created` is False when the
+        service answered 200, which a retry inside the client can get for a create that this call made. A
+        deployment without managed rollouts answers `403 managed_rollouts_disabled`; an answer with no
+        `rollout_handle` is an `UnexpectedResponse`.
+
+        The service takes only this body on a managed search: `query`, `as_of` (the rollout's), `providers`
+        (the rollout's `search_provider` alone), `tier="balanced"`, `max_results=10` and `rollout` (its
+        `question_id` and `rollout_id`); and on a managed read: one URL, the rollout's `as_of`, `max_chars=6000` and
+        `rollout` if you like. Anything else is `400 invalid_request`.
 
         `search_provider` (`"keenable"` or `"perplexity-search"`) binds the rollout's dated searches to that
         provider. Left out it is not sent and the deployment's default applies; `ManagedRollout.search_provider`
@@ -452,6 +466,10 @@ class Rollouts:
         if search_provider is not None:
             body["search_provider"] = search_provider
         reply = self._client._send("POST", ROLLOUTS_PATH, body, success=201, also_ok=frozenset({200}))
+        if not _str_or_none(reply.body.get("rollout_handle")):
+            raise UnexpectedResponse(
+                "the answer holds no rollout_handle", status=reply.status, request_id=reply.request_id
+            )
         return ManagedRollout.from_wire(reply.body, created=reply.status == 201, request_id=reply.request_id)
 
     def delete_managed(self, rollout_handle: str) -> None:

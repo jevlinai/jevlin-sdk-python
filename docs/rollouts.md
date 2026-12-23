@@ -90,8 +90,23 @@ rollout = client.rollouts.create_managed(
     max_searches=3,
     max_reads=2,
 )
-result = client.search("an invented query", rollout_handle=rollout.rollout_handle, tool_id="s1")
-page = client.fetch(["https://example.com/a"], rollout_handle=rollout.rollout_handle, tool_id="r1")
+result = client.search(
+    "an invented query",
+    as_of=rollout.as_of,
+    providers=[rollout.search_provider],
+    tier="balanced",
+    max_results=10,
+    rollout={"question_id": rollout.question_id, "rollout_id": rollout.rollout_id},
+    rollout_handle=rollout.rollout_handle,
+    tool_id="s1",
+)
+page = client.fetch(
+    ["https://example.com/a"],
+    as_of=rollout.as_of,
+    max_chars=6000,
+    rollout_handle=rollout.rollout_handle,
+    tool_id="r1",
+)
 client.rollouts.put_outcome(
     question_id="q-1",
     rollout_id="attempt-1",
@@ -102,8 +117,17 @@ client.rollouts.put_outcome(
 ```
 
 `rollout_handle` is sent as `Jevlin-Rollout` and `tool_id` (your own id for the operation, retried with the same body)
-as `Jevlin-Tool-Id`; a `tool_id` without a handle is a `ValueError`. An outcome write that carries the handle closes
-the rollout. `create_managed` returns `ManagedRollout` (`created` is False on an exact retry of a retained create).
+as `Jevlin-Tool-Id`. A search and a read take both or neither: one without the other is a `ValueError`.
+
+The service takes only this body from a managed rollout, and answers `400 invalid_request` to anything else:
+
+- a search: `query`, `as_of` (the rollout's), `providers` (the rollout's `search_provider`, alone), `tier="balanced"`,
+  `max_results=10` and `rollout` (its `question_id` and `rollout_id`);
+- a read: one URL, the rollout's `as_of`, `max_chars=6000` and, if you like, `rollout`.
+
+An outcome write that carries the handle closes the rollout; it and `delete_managed` need no `tool_id`.
+`create_managed` returns `ManagedRollout`. `created` is False on an exact retry of a retained create, which a retry
+inside the client can be after a lost first answer. An answer with no `rollout_handle` is an `UnexpectedResponse`.
 `delete_managed(handle)` removes it. `summary` and `export` list managed rollouts with `view="managed"`, and
 `rollout_handle` selects one generation.
 

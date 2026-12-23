@@ -8,9 +8,31 @@ import unittest
 import urllib.parse
 from typing import Any
 
-from jevlin import AsyncClient, HttpResponse, RateLimited, RequestRefused, Secret, UnexpectedResponse
+from jevlin import (
+    AsyncClient,
+    Client,
+    HttpResponse,
+    RateLimited,
+    RequestRefused,
+    Secret,
+    SnapshotGuardError,
+    UnexpectedResponse,
+)
 from jevlin.rl import RunBudget
-from tests.fakes import BASE_URL, SENTINEL, FakeSleep, FakeTransport, RecorderLimiter, make_client, ok, search_body, status
+from tests.fakes import (
+    BASE_URL,
+    CUTOFF,
+    SENTINEL,
+    FakeSleep,
+    FakeTransport,
+    RecorderGate,
+    RecorderLimiter,
+    fetch_body,
+    make_client,
+    ok,
+    search_body,
+    status,
+)
 
 HANDLE = "rh_" + "0123456789abcdef" * 2
 STORED = {
@@ -254,8 +276,6 @@ class ReadTests(unittest.TestCase):
         long_key = "sr-" + "k" * 30
         line = {**LINE, "answer": f"leak {long_key}"}
         t = FakeTransport(ndjson(line, END))
-        from jevlin import Client
-
         client = Client(BASE_URL, Secret(long_key), transport=t, sleep=FakeSleep())
         page = client.rollouts.export()
         self.assertNotIn(long_key, json.dumps(page.lines[0]))
@@ -339,13 +359,84 @@ class ManagedTests(unittest.TestCase):
         self.assertEqual((t.calls[0].headers["Jevlin-Rollout"], t.calls[0].headers["Jevlin-Tool-Id"]), (HANDLE, "s1"))
         self.assertNotIn("rollout_handle", t.calls[0].json())
         with self.assertRaises(ValueError):
-            make_client(FakeTransport()).search("q", tool_id="s1")  # a tool id needs a handle
+            make_client(FakeTransport()).search("q", tool_id="s1")
 
     def test_an_undecorated_search_sends_no_managed_headers(self) -> None:
         t = FakeTransport(ok(search_body()))
         make_client(t).search("a query")
         self.assertNotIn("Jevlin-Rollout", t.calls[0].headers)
         self.assertNotIn("Jevlin-Tool-Id", t.calls[0].headers)
+
+
+class ManagedCallTests(unittest.TestCase):
+    """A managed rollout's search and read (reference 7.4): the headers, the body, and every check a dated call has."""
+
+    AS_OF = CUTOFF
+
+    def calls(self, client: Client) -> None:
+        client.search(
+            "an invented query", as_of=self.AS_OF, providers=["perplexity-search"], tier="balanced", max_results=10,
+            rollout={"question_id": "q1", "rollout_id": "r1"}, rollout_handle=HANDLE, tool_id="s1",
+        )  # fmt: skip
+        client.fetch(["https://example.com/a"], as_of=self.AS_OF, max_chars=6000, rollout_handle=HANDLE, tool_id="r:1")
+
+    def test_the_headers_and_the_contracts_bodies(self) -> None:
+        t = FakeTransport(ok(search_body()), ok(fetch_body()))
+        self.calls(make_client(t))
+        self.assertEqual(
+            [(c.headers["Jevlin-Rollout"], c.headers["Jevlin-Tool-Id"]) for c in t.calls],
+            [(HANDLE, "s1"), (HANDLE, "r:1")],
+        )
+        self.assertEqual(
+            t.calls[0].json(),
+            {"query": "an invented query", "as_of": CUTOFF, "providers": ["perplexity-search"], "tier": "balanced",
+             "max_results": 10, "rollout": {"question_id": "q1", "rollout_id": "r1"}},
+        )  # fmt: skip
+        self.assertEqual(
+            t.calls[1].json(), {"pages": [{"url": "https://example.com/a"}], "max_chars": 6000, "as_of": CUTOFF}
+        )
+
+    def test_the_limiter_and_the_gate_see_both(self) -> None:
+        limiter, gate = RecorderLimiter(), RecorderGate()
+        self.calls(make_client(FakeTransport(ok(search_body()), ok(fetch_body())), limiter=limiter, gate=gate))
+        self.assertEqual(limiter.events, ["enter:search", "exit:search", "enter:read", "exit:read"])
+        self.assertEqual(gate.before_kinds, ["search", "read"])
+        self.assertEqual(len(gate.records), 2)
+
+    def test_the_date_guard_checks_both_answers(self) -> None:
+        later = "2026-04-01T00:00:00Z"
+        for name, answer in (("search", search_body(as_of=later)), ("fetch", fetch_body(as_of=later))):
+            client = make_client(FakeTransport(ok(answer)))
+            with self.subTest(name), self.assertRaises(SnapshotGuardError):
+                if name == "search":
+                    client.search("q", as_of=CUTOFF, rollout_handle=HANDLE, tool_id="s1")
+                else:
+                    client.fetch(["https://example.com/a"], as_of=CUTOFF, rollout_handle=HANDLE, tool_id="r1")
+
+    def test_a_handle_and_a_tool_id_go_together_and_are_well_formed(self) -> None:
+        t = FakeTransport()
+        client = make_client(t)
+        kw: dict[str, Any]
+        for kw in (
+            {"rollout_handle": HANDLE}, {"tool_id": "s1"}, {"rollout_handle": HANDLE, "tool_id": "has space"},
+            {"rollout_handle": HANDLE, "tool_id": "x" * 129}, {"rollout_handle": HANDLE, "tool_id": ""},
+            {"rollout_handle": "rh_abc", "tool_id": "s1"},
+        ):  # fmt: skip
+            with self.subTest(kw=kw, call="search"), self.assertRaises(ValueError):
+                client.search("q", **kw)
+            with self.subTest(kw=kw, call="fetch"), self.assertRaises(ValueError):
+                client.fetch(["https://example.com/a"], **kw)
+        self.assertEqual(t.calls, [])
+
+    def test_an_answer_without_a_handle_is_refused(self) -> None:
+        for name, value in (("absent", None), ("empty", ""), ("number", 5)):
+            answer = {**MANAGED, "rollout_handle": value}
+            t = FakeTransport(HttpResponse(status=201, body=json.dumps(answer).encode(), headers={"x-request-id": "req-8"}))
+            with self.subTest(name), self.assertRaises(UnexpectedResponse) as cm:
+                make_client(t).rollouts.create_managed(
+                    question_id="q", rollout_id="r", arm="a", as_of=CUTOFF, max_searches=1, max_reads=1
+                )
+            self.assertEqual((cm.exception.status, cm.exception.request_id), (201, "req-8"))
 
 
 class SpendFreeTests(unittest.TestCase):

@@ -28,7 +28,7 @@ from .errors import (
 from .guard import FETCH_PATH, SEARCH_PATH, DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, _finite, parse_retry_after
-from .rollouts import Rollouts, check_extra_headers, managed_headers, rollout_route_methods
+from .rollouts import OUTCOME_PATH, Rollouts, check_extra_headers, rollout_route_methods, tool_call_headers
 from .run_keys import RUN_KEYS_PATH, RunKeys, echoes_key, key_route_methods, scrub_keys
 from .timeutil import fmt_z, parse_cutoff
 from .traces import (
@@ -350,6 +350,9 @@ class Client:
         call and is sent only when given; leave it out and the service applies its default. A service that does
         not accept the field yet refuses it. A dated answer that does not say it was served for
         this use is refused (`SnapshotGuardError`).
+
+        `rollout_handle` and `tool_id` make this a managed rollout's call; one without the other is a
+        ValueError. The service takes only the managed body then (see `Rollouts.create_managed`) and judges it.
         """
         if not isinstance(query, str) or not query.strip() or len(query.encode("utf-8")) > 4096:
             raise ValueError("query must be a non-empty string of at most 4096 bytes")
@@ -381,7 +384,7 @@ class Client:
             body["view"] = view
         if use is not None:
             body["use"] = _valid_use(use, effective)
-        reply = self._send("POST", SEARCH_PATH, body, guard=effective, headers=managed_headers(rollout_handle, tool_id))
+        reply = self._send("POST", SEARCH_PATH, body, guard=effective, headers=tool_call_headers(rollout_handle, tool_id))
         return SearchResult.from_wire(reply.body, request_id=reply.request_id)
 
     def fetch(
@@ -401,6 +404,7 @@ class Client:
 
         `use` is as for `search`: a dated read only, sent only when given, refused by a service that does
         not accept the field yet, and a dated answer that does not say it was served for this use is refused.
+        `rollout_handle` and `tool_id` are as for `search`.
         """
         if isinstance(pages, str) or not isinstance(pages, (list, tuple)):
             raise ValueError("pages is a list of 1 to 5 strings")
@@ -423,7 +427,7 @@ class Client:
             body["rollout"] = validate_rollout(rollout)
         if use is not None:
             body["use"] = _valid_use(use, effective)
-        reply = self._send("POST", FETCH_PATH, body, guard=effective, headers=managed_headers(rollout_handle, tool_id))
+        reply = self._send("POST", FETCH_PATH, body, guard=effective, headers=tool_call_headers(rollout_handle, tool_id))
         return FetchResult.from_wire(reply.body, request_id=reply.request_id)
 
     # ------------------------------------------------------------------ guard selection
