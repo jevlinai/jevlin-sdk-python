@@ -12,8 +12,9 @@ All notable changes to this package are listed here, in the style of Keep a Chan
   `delete_managed` (`POST` and `DELETE /v1/rollouts`). Results: `OutcomeStored`, `OutcomesDeleted`,
   `RolloutSummary`, `RolloutExportPage`, `ManagedRollout`. The default transport reads up to 128 MiB of an export page;
   every other answer keeps its 8 MiB cap. `SearchProvider` is exported.
-- An export page with no end line is an `UnexpectedResponse`, never taken for the last page. An outcome is sent as
-  UTF-8, as its 16 KiB is measured. A summary's `run` never holds a run key's secret.
+- An export page with no end line, or one that failed before its first whole rollout, is an `UnexpectedResponse`, never
+  taken for the last page. An outcome is sent as UTF-8, as its 16 KiB is measured. A `key` field inside a summary's
+  `run["key"]`, where a run key's secret would be, is dropped.
 - `rollout_handle` and `tool_id` on `search` and `fetch` (sync and async): the `Jevlin-Rollout` and `Jevlin-Tool-Id`
   headers of a managed rollout's calls. A search and a read take both or neither.
 - `search_provider` (`"keenable"` or `"perplexity-search"`, optional, not sent when left out) on `create_managed`,

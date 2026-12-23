@@ -384,7 +384,8 @@ class Rollouts:
         """`GET /v1/rollouts/summary` (key scope `read`): one page of rollouts with their search and page-read
         counts, summed per question, per group and overall. `run_key` is a run key's id: the page is then that
         key's group and the answer gains `run`; it cannot go with `group_id` or `view="managed"`.
-        `view="managed"` lists managed rollouts; `rollout_handle` needs it. `run["key"]` never holds a secret."""
+        `view="managed"` lists managed rollouts; `rollout_handle` needs it. A `key` field inside `run["key"]`, where a
+        run key's secret would be, is dropped."""
         query = _read_query(question_id, group_id, since, until, cursor, limit, view, rollout_handle, max_limit=1000)
         if run_key is not None:
             if group_id is not None or view is not None:
@@ -423,9 +424,10 @@ class Rollouts:
         raises `UnexpectedResponse`), within the client's `timeout_s`: keep `limit` small for read-heavy
         rollouts, or export one by `rollout_id`. In memory a page takes several times its size.
 
-        A page with no end line was cut short and is an `UnexpectedResponse`, never taken for the last page: ask
-        again from the same cursor with a smaller `limit` or a longer `timeout_s`. On a page whose end line has an
-        `error`, the line the failure cut is left out.
+        A page with no end line was cut short, and one that failed before its first whole rollout holds nothing: each
+        is an `UnexpectedResponse`, never taken for the last page. Ask again from the same cursor, with a smaller
+        `limit`. On any other page whose end line has an `error`, the line the failure cut is left out and
+        `next_cursor` goes on from it.
 
         No date guard checks an export: its documents are returned as stored, a live search's included, so do not
         hand them to a policy that must not see past a cutoff."""
@@ -436,8 +438,14 @@ class Rollouts:
         page = RolloutExportPage.from_wire(reply.body, request_id=reply.request_id)
         if page.end is None:
             raise UnexpectedResponse(
-                "the export page was cut short (it has no end line): ask again from the same cursor with a smaller "
-                "limit or a longer timeout_s",
+                "the export page was cut short (it has no end line): ask again from the same cursor with a smaller limit",
+                status=reply.status,
+                request_id=reply.request_id,
+            )
+        if isinstance(page.end.get("error"), Mapping) and not page.lines:
+            # its next_cursor is the one it was asked with: empty on a first page, as on the last
+            raise UnexpectedResponse(
+                "the export page failed before a whole rollout: ask again from the same cursor with a smaller limit",
                 status=reply.status,
                 request_id=reply.request_id,
             )

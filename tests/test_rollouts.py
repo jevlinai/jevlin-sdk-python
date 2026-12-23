@@ -276,6 +276,9 @@ class ReadTests(unittest.TestCase):
             ("error on another kind", [cut, b'{"kind":"rollout","error":{}}']),
             ("no end line", [whole, cut]),
             ("an error after the end line", [cut, json.dumps(END).encode(), b'{"kind":"rollout","error":{}}']),
+            ("a cut line before a whole one", [whole, cut, whole, json.dumps({**END, "error": {"code": "x"}}).encode()]),
+            ("two cut lines", [whole, cut, cut, json.dumps({**END, "error": {"code": "x"}}).encode()]),
+            ("an error that is no object", [whole, cut, json.dumps({**END, "error": False}).encode()]),
         ):
             t = FakeTransport(HttpResponse(status=200, body=b"\n".join(lines) + b"\n"))
             with self.subTest(name), self.assertRaises(UnexpectedResponse):
@@ -300,8 +303,24 @@ class ReadTests(unittest.TestCase):
                 make_client(t).rollouts.export(cursor="c1")
             self.assertEqual((cm.exception.status, cm.exception.request_id), (200, "req-7"))
             self.assertIn("cut short", str(cm.exception))
-            self.assertIn("same cursor with a smaller limit or a longer timeout_s", str(cm.exception))
+            self.assertIn("same cursor with a smaller limit", str(cm.exception))
             self.assertEqual(len(t.calls), 1)
+
+    def test_a_page_that_failed_before_a_whole_rollout_is_not_the_last_page(self) -> None:
+        # its next_cursor is the one it was asked with: empty on a first page, which a caller reads as the end
+        cut, future = json.dumps(LINE).encode()[:25], b'{"kind":"future"}'
+        for asked, before in ((None, [cut]), (None, []), ("c5", [cut]), (None, [future, cut])):
+            end = {**END, "rollouts": 0, "next_cursor": asked or "", "error": {"code": "rollouts_store_failed"}}
+            body = b"\n".join([*before, json.dumps(end).encode()]) + b"\n"
+            t = FakeTransport(HttpResponse(status=200, body=body, headers={"x-request-id": "req-9"}))
+            with self.subTest(asked=asked, before=before), self.assertRaises(UnexpectedResponse) as cm:
+                make_client(t).rollouts.export(cursor=asked)
+            self.assertEqual((cm.exception.status, cm.exception.request_id), (200, "req-9"))
+            self.assertIn("failed before a whole rollout", str(cm.exception))
+            self.assertEqual(len(t.calls), 1)
+        # a page with nothing to export and no failure is the last page
+        t = FakeTransport(ndjson({**END, "rollouts": 0, "next_cursor": ""}))
+        self.assertEqual((make_client(t).rollouts.export().lines, t.calls != []), ((), True))
 
     def test_the_last_end_line_is_the_pages(self) -> None:
         t = FakeTransport(ndjson({**END, "next_cursor": "early"}, END))
@@ -459,6 +478,24 @@ class ManagedCallTests(unittest.TestCase):
         client = make_client(FakeTransport(ok(search_body())))
         with self.assertRaises(SnapshotGuardError):
             client.search("q", guard=guard, rollout_handle=HANDLE, tool_id="s1")
+
+    def test_a_callers_guard_still_checks_a_managed_fetch(self) -> None:
+        for readers, passes in ((("a-reader-nobody-is",), False), (None, True)):
+            guard = DatedGuard(CUTOFF, read_providers=readers)
+            client = make_client(FakeTransport(ok(fetch_body())))
+            with self.subTest(readers=readers):
+                if passes:
+                    client.fetch(["https://example.com/a"], guard=guard, rollout_handle=HANDLE, tool_id="r1")
+                    continue
+                with self.assertRaises(SnapshotGuardError):
+                    client.fetch(["https://example.com/a"], guard=guard, rollout_handle=HANDLE, tool_id="r1")
+
+    def test_a_close_needs_the_handle_alone(self) -> None:
+        t = FakeTransport(ok(STORED))
+        make_client(t).rollouts.put_outcome(question_id="q", rollout_id="r", answer="a", outcome="a", rollout_handle=HANDLE)
+        sent = {k.lower() for k in t.calls[0].headers}
+        self.assertIn("jevlin-rollout", sent)
+        self.assertNotIn("jevlin-tool-id", sent)
 
     def test_a_handle_and_a_tool_id_go_together_and_are_well_formed(self) -> None:
         t = FakeTransport()

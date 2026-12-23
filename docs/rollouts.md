@@ -55,7 +55,8 @@ per group and in total. The rows are the service's objects as sent. `limit` is 1
 whole seconds.
 
 `run_key="<run key id>"` selects the rollouts of that run key's group and adds `run`, the key's use of the usage
-ledger. It cannot go with `group_id` or `view="managed"`. `run["key"]` never holds the key's secret.
+ledger. It cannot go with `group_id` or `view="managed"`. A `key` field inside `run["key"]`, where the key's secret would be, is
+dropped.
 
 ## Export
 
@@ -71,13 +72,14 @@ line (its `error`, if present, means a failure cut the page short: resume from `
 holds any line of a kind this package does not know. Read `kind` on every line and on every step, and skip what you
 do not know. On a page whose end line has an `error`, the line the failure cut is left out.
 
-A page with no end line was cut short and is **not** the last page: `export` raises `UnexpectedResponse`. Ask again
-from the same cursor with a smaller `limit`, or give the client a longer `timeout_s`.
+A page with no end line was cut short, and a page that failed before its first whole rollout holds nothing. Neither is
+the last page: `export` raises `UnexpectedResponse`. Ask again from the same cursor, with a smaller `limit`.
 
 The page is read whole into memory. One rollout's line can hold 64 MiB and a page can come near 96 MiB; the
 transport reads at most 128 MiB of an export (`UnexpectedResponse` past it), and the whole page must arrive within
 `timeout_s`. In memory a page takes several times its size. So keep `limit` small for read-heavy rollouts, export one
-with `rollout_id`, or give the client a longer `timeout_s`.
+with `rollout_id`, or give the client a longer `timeout_s`. The service itself stops reading a page after about two
+minutes, so a `timeout_s` much past that gains nothing.
 
 **No date guard covers an export.** Like a trace, its documents are returned as stored, a live search's included, so
 do not hand them to a policy that must not see past a cutoff. They are third-party search results and remain subject
@@ -97,10 +99,11 @@ rollout = client.rollouts.create_managed(
     max_searches=3,
     max_reads=2,
 )
+provider = rollout.search_provider or "keenable"  # the answer names the provider the rollout is bound to
 result = client.search(
     "an invented query",
     as_of=rollout.as_of,
-    providers=[rollout.search_provider],
+    providers=[provider],
     tier="balanced",
     max_results=10,
     rollout={"question_id": rollout.question_id, "rollout_id": rollout.rollout_id},
@@ -134,7 +137,7 @@ The service takes only this body from a managed rollout, and answers `400 invali
 
 An outcome write that carries the handle closes the rollout; it and `delete_managed` need no `tool_id`.
 `create_managed` returns `ManagedRollout`. `created` is False on an exact retry of a retained create, which a retry
-inside the client can be after a lost first answer. An answer with no `rollout_handle` is an `UnexpectedResponse`.
+inside the client can be after a 5xx answer to its first attempt. An answer with no `rollout_handle` is an `UnexpectedResponse`.
 `delete_managed(handle)` removes it. `summary` and `export` list managed rollouts with `view="managed"`, and
 `rollout_handle` selects one generation.
 
