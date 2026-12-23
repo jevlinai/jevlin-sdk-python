@@ -16,6 +16,12 @@ All notable changes to this package are listed here, in the style of Keep a Chan
 - `search_provider` (`"keenable"` or `"perplexity-search"`, optional, not sent when left out) on `create_managed`,
   and `ManagedRollout.search_provider`.
 - [Rollouts](docs/rollouts.md) guide.
+- `client.traces` (`list`, `get`: `GET /v1/traces` and `/v1/traces/{id}`) and `client.feedback` (`POST /v1/feedback`,
+  retried on a 429 only). No date guard covers a trace. Results: `TracePage`, `TraceSummary`, `Trace`; input:
+  `FeedbackEvent`, `FeedbackType`.
+- `client.account()` (`GET /v1/account`), `client.limits` (`get`, `set`: `GET` and `POST /v1/limits`) and
+  `client.fast_sets()` (`GET /v1/fast-sets`). Results: `Account`, `LimitsState`, `FastSets`, `FastSet`.
+- All of them on `AsyncClient` too. [Account, limits, traces and feedback](docs/account.md) guide.
 
 ### Changed
 

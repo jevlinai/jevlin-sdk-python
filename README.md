@@ -73,6 +73,15 @@ for candidate in result.candidates:
 
 The client checks every dated answer before you see it: an answer served at another cutoff, or holding a page published after the cutoff's UTC day, raises `SnapshotGuardError` instead of returning. `undated="drop"` asks the service to leave out the pages it cannot date. [Dated search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/dated-search.md) has the exact rules, page reads at a cutoff, date evidence, saved copies and `use`.
 
+## What else can a key call?
+
+- **`client.account()`**, **`client.limits`** (`get`, `set`) and **`client.fast_sets()`**: the key and its account, your own spend caps and the fast presets.
+- **`client.traces`** (`list`, `get`) and **`client.feedback(trace_id, events)`**: your stored requests, and labels on their results. No date guard covers a trace.
+- **`client.rollouts`**: outcomes, the summary, the export and managed rollouts.
+- **`client.run_keys`** (`mint`, `list`, `revoke`): keys pinned to one cutoff.
+
+`AsyncClient` has the same calls as coroutines.
+
 ## Which tier should I use?
 
 | tier | what it asks | choose it |
@@ -90,6 +99,7 @@ Leave `tier` out and the service applies your key's default, which is `balanced`
 - [Dated search](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/dated-search.md): the cutoff check, `DatedGuard`, date evidence, saved copies, `use` and `undated`.
 - [Run keys](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/run-keys.md): keys pinned to one cutoff for a training run, and the `jevlin.rl` helpers.
 - [Rollouts](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/rollouts.md): outcomes and rewards, the summary, the export, and managed rollouts.
+- [Account, limits, traces and feedback](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/account.md): the account, spend caps, fast presets, your stored requests and labels on them.
 - [Tools for agents and RL](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/tools.md): `ToolSet` and `AsyncToolSet`, their observations and budgets, and the answer-key guard.
 - [Async](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/async.md): `AsyncClient`, its concurrency, cancellation and closing.
 - [Errors and limits](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/errors-and-limits.md): the exceptions, retries and waits, timeouts and the transport.
