@@ -31,7 +31,7 @@ import jevlin.tools
 from jevlin import AsyncClient, Client, DatedGuard, FeedbackEvent, KeyBudget, KeySource, Limits, RetryPolicy, Secret, Traces
 from jevlin.aio import AsyncLimits, AsyncRunKeys, AsyncTraces
 from jevlin.run_keys import RunKeys
-from jevlin.transport import MAX_BODY_BYTES
+from jevlin.transport import MAX_BODY_BYTES, MAX_EXPORT_BYTES
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -341,6 +341,10 @@ class ReadmeNumbersTests(unittest.TestCase):
         self.assertIsNotNone(m)
         assert m is not None
         self.assertEqual(int(m.group(1)) * 1024 * 1024, MAX_BODY_BYTES)
+        m = re.search(r"or (\d+) MiB of a rollout export page", ERRORS_AND_LIMITS)
+        self.assertIsNotNone(m)
+        assert m is not None
+        self.assertEqual(int(m.group(1)) * 1024 * 1024, MAX_EXPORT_BYTES)
 
     def test_how_retry_after_is_used(self) -> None:
         # The floors the guide names are the ones the client applies (test_retry checks the waits)

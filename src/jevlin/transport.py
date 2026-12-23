@@ -31,6 +31,10 @@ from ._version import __version__
 
 USER_AGENT = f"jevlin-python/{__version__}"
 MAX_BODY_BYTES = 8 * 1024 * 1024
+# A page of the rollout export may start a rollout until it holds 32 MiB, and one rollout's line may hold 64 MiB, so
+# a page can come near 96 MiB; no other answer does.
+MAX_EXPORT_BYTES = 128 * 1024 * 1024
+_EXPORT_PATH = "/v1/rollouts/export"
 MAX_TIMEOUT_S = 3600.0
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 _METHODS = ("GET", "POST", "DELETE")
@@ -43,7 +47,7 @@ _DEADLINE_ATTR = "_jevlin_deadline"  # where a Request carries its attempt's dea
 class HttpResponse:
     """`status` is None when no HTTP response arrived; `error` is then one of four fixed short texts:
     `timeout`, `connection failed`, `tls failed` or `request failed`. With a status, `error` is None, or
-    `body too large` when the body passed MAX_BODY_BYTES (`body` is then empty)."""
+    `body too large` when the body passed its cap (`body_cap`; `body` is then empty)."""
 
     status: int | None
     body: bytes = b""
@@ -66,6 +70,11 @@ class Transport(Protocol):
 
 class _Opener(Protocol):
     def open(self, fullurl: urllib.request.Request, /, *, timeout: float) -> Any: ...
+
+
+def body_cap(method: str, url: str) -> int:
+    """The most of a success body that is read: MAX_EXPORT_BYTES for the rollout export, else MAX_BODY_BYTES."""
+    return MAX_EXPORT_BYTES if method == "GET" and urllib.parse.urlsplit(url).path.endswith(_EXPORT_PATH) else MAX_BODY_BYTES
 
 
 def check_url(url: str, *, allow_loopback: bool) -> None:
@@ -352,7 +361,7 @@ class UrllibTransport:
                 armed.daemon = True
                 armed.start()
                 timer = armed
-            return self._exchange(req, timeout_s, started, deadline)
+            return self._exchange(req, timeout_s, started, deadline, body_cap(method, url))
         except Exception:
             # anything else (building the request, an exception urllib or http.client did not expect): the
             # exception, and any header text in its args, ends here
@@ -381,16 +390,16 @@ class UrllibTransport:
         return req
 
     def _exchange(
-        self, req: urllib.request.Request, timeout_s: float, started: float, deadline: _Deadline | None
+        self, req: urllib.request.Request, timeout_s: float, started: float, deadline: _Deadline | None, cap: int
     ) -> HttpResponse:
         """Open, read, close. A failure while the deadline has fired is a timeout, whatever it looks like."""
         try:
             with contextlib.closing(self._opener.open(req, timeout=timeout_s)) as resp:
                 status = int(resp.status)
-                data: bytes = resp.read(MAX_BODY_BYTES + 1)
+                data: bytes = resp.read(cap + 1)
                 if _late(deadline) and not _read_in_full(resp):  # the timer fired and the body may be cut short
                     return self._failed("timeout", started)
-                if len(data) <= MAX_BODY_BYTES and _short_of_its_length(resp):
+                if len(data) <= cap and _short_of_its_length(resp):
                     # the connection ended before the Content-Length was met: not the server's whole answer (an
                     # oversized body keeps its own outcome, checked in _sized)
                     return self._failed("request failed", started)
@@ -412,7 +421,7 @@ class UrllibTransport:
             return self._failed("timeout" if _late(deadline) else "connection failed", started)
         except Exception:
             return self._failed("timeout" if _late(deadline) else "request failed", started)
-        return self._sized(status, data, headers, started)
+        return self._sized(status, data, headers, started, cap)
 
     def _failed(self, error: str, started: float) -> HttpResponse:
         return HttpResponse(status=None, seconds=time.monotonic() - started, error=error)
@@ -431,13 +440,13 @@ class UrllibTransport:
             if _late(deadline) and not _read_in_full(e.fp):
                 return self._failed("timeout", started)
             headers = _filter_headers(e.headers.items()) if e.headers is not None else {}
-        return self._sized(status, data, headers, started)
+        return self._sized(status, data, headers, started, MAX_BODY_BYTES)
 
     @staticmethod
-    def _sized(status: int, data: bytes, headers: dict[str, str], started: float) -> HttpResponse:
-        """The response, or, past MAX_BODY_BYTES, its status with no body and `error="body too large"` (it
+    def _sized(status: int, data: bytes, headers: dict[str, str], started: float, cap: int) -> HttpResponse:
+        """The response, or, past `cap`, its status with no body and `error="body too large"` (it
         arrived and may be charged: the status is kept for the call record)."""
         seconds = time.monotonic() - started
-        if len(data) > MAX_BODY_BYTES:
+        if len(data) > cap:
             return HttpResponse(status=status, headers=headers, seconds=seconds, error="body too large")
         return HttpResponse(status=status, body=data, headers=headers, seconds=seconds)

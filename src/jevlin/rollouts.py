@@ -386,8 +386,9 @@ class Rollouts:
     ) -> RolloutExportPage:
         """`GET /v1/rollouts/export` (key scope `read`): one page of NDJSON, one `kind: "rollout"` line a
         rollout and a closing `kind: "end"` line. Page with `next_cursor` (empty on the last page). The page is
-        read whole, up to the transport's body cap (8 MiB, then `UnexpectedResponse`), so keep `limit` small for
-        read-heavy rollouts or export one by `rollout_id`."""
+        read whole into memory and can come near 96 MiB (the default transport reads at most 128 MiB of it, then
+        raises `UnexpectedResponse`), within the client's `timeout_s`: keep `limit` small for read-heavy
+        rollouts, or export one by `rollout_id`."""
         query = _read_query(question_id, group_id, since, until, cursor, limit, view, rollout_handle, max_limit=100)
         if rollout_id is not None:
             query["rollout_id"] = _id("rollout_id", rollout_id)

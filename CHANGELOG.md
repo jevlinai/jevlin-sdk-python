@@ -10,7 +10,8 @@ All notable changes to this package are listed here, in the style of Keep a Chan
   (`POST` and `DELETE /v1/rollouts/outcome`), `summary` (`GET /v1/rollouts/summary`, with its `run_key` filter and
   `view="managed"`), `export` (`GET /v1/rollouts/export`, NDJSON read a page at a time), and `create_managed` and
   `delete_managed` (`POST` and `DELETE /v1/rollouts`). Results: `OutcomeStored`, `OutcomesDeleted`,
-  `RolloutSummary`, `RolloutExportPage`, `ManagedRollout`.
+  `RolloutSummary`, `RolloutExportPage`, `ManagedRollout`. The default transport reads up to 128 MiB of an export page;
+  every other answer keeps its 8 MiB cap.
 - `rollout_handle` and `tool_id` on `search` and `fetch` (sync and async): the `Jevlin-Rollout` and `Jevlin-Tool-Id`
   headers of a managed rollout's calls.
 - `search_provider` (`"keenable"` or `"perplexity-search"`, optional, not sent when left out) on `create_managed`,
