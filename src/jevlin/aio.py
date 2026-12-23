@@ -26,7 +26,14 @@ from .client import DEFAULT_BASE_URL, Client, Gate, Limiter
 from .guard import DatedGuard
 from .keys import Secret
 from .retry import RetryPolicy
-from .rollouts import ManagedRollout, OutcomesDeleted, OutcomeStored, RolloutExportPage, RolloutSummary
+from .rollouts import (
+    ManagedRollout,
+    OutcomesDeleted,
+    OutcomeStored,
+    RolloutExportPage,
+    RolloutSummary,
+    SearchProvider,
+)
 from .run_keys import KeyBudget, MintResult, RunKeyInfo
 from .traces import FeedbackEvent, Trace, TracePage
 from .transport import Transport
@@ -309,25 +316,122 @@ class AsyncRollouts:
     def __repr__(self) -> str:
         return f"AsyncRollouts({self._owner!r})"
 
-    async def put_outcome(self, **kwargs: Any) -> OutcomeStored:
+    async def put_outcome(
+        self,
+        *,
+        question_id: str,
+        rollout_id: str,
+        answer: object,
+        outcome: object,
+        group_id: str | None = None,
+        reward: float | None = None,
+        resolved_at: dt.datetime | str | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
+    ) -> OutcomeStored:
         """`Rollouts.put_outcome`, in the client's pool."""
-        return await self._owner._run(self._owner._client.rollouts.put_outcome, **kwargs)
+        return await self._owner._run(
+            self._owner._client.rollouts.put_outcome,
+            question_id=question_id,
+            rollout_id=rollout_id,
+            answer=answer,
+            outcome=outcome,
+            group_id=group_id,
+            reward=reward,
+            resolved_at=resolved_at,
+            rollout_handle=rollout_handle,
+            tool_id=tool_id,
+        )
 
-    async def delete_outcomes(self, **kwargs: Any) -> OutcomesDeleted:
+    async def delete_outcomes(
+        self, *, question_id: str | None = None, rollout_id: str | None = None, group_id: str | None = None
+    ) -> OutcomesDeleted:
         """`Rollouts.delete_outcomes`, in the client's pool."""
-        return await self._owner._run(self._owner._client.rollouts.delete_outcomes, **kwargs)
+        return await self._owner._run(
+            self._owner._client.rollouts.delete_outcomes,
+            question_id=question_id,
+            rollout_id=rollout_id,
+            group_id=group_id,
+        )
 
-    async def summary(self, **kwargs: Any) -> RolloutSummary:
+    async def summary(
+        self,
+        *,
+        question_id: str | None = None,
+        group_id: str | None = None,
+        since: dt.datetime | str | None = None,
+        until: dt.datetime | str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        view: str | None = None,
+        rollout_handle: str | None = None,
+        run_key: str | None = None,
+    ) -> RolloutSummary:
         """`Rollouts.summary`, in the client's pool."""
-        return await self._owner._run(self._owner._client.rollouts.summary, **kwargs)
+        return await self._owner._run(
+            self._owner._client.rollouts.summary,
+            question_id=question_id,
+            group_id=group_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            view=view,
+            rollout_handle=rollout_handle,
+            run_key=run_key,
+        )
 
-    async def export(self, **kwargs: Any) -> RolloutExportPage:
-        """`Rollouts.export`, in the client's pool."""
-        return await self._owner._run(self._owner._client.rollouts.export, **kwargs)
+    async def export(
+        self,
+        *,
+        question_id: str | None = None,
+        group_id: str | None = None,
+        rollout_id: str | None = None,
+        since: dt.datetime | str | None = None,
+        until: dt.datetime | str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        view: str | None = None,
+        rollout_handle: str | None = None,
+    ) -> RolloutExportPage:
+        """`Rollouts.export`, in the client's pool. No date guard checks its documents."""
+        return await self._owner._run(
+            self._owner._client.rollouts.export,
+            question_id=question_id,
+            group_id=group_id,
+            rollout_id=rollout_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            view=view,
+            rollout_handle=rollout_handle,
+        )
 
-    async def create_managed(self, **kwargs: Any) -> ManagedRollout:
+    async def create_managed(
+        self,
+        *,
+        question_id: str,
+        rollout_id: str,
+        arm: str,
+        as_of: dt.datetime | str,
+        max_searches: int,
+        max_reads: int,
+        group_id: str | None = None,
+        search_provider: SearchProvider | None = None,
+    ) -> ManagedRollout:
         """`Rollouts.create_managed`, in the client's pool."""
-        return await self._owner._run(self._owner._client.rollouts.create_managed, **kwargs)
+        return await self._owner._run(
+            self._owner._client.rollouts.create_managed,
+            question_id=question_id,
+            rollout_id=rollout_id,
+            arm=arm,
+            as_of=as_of,
+            max_searches=max_searches,
+            max_reads=max_reads,
+            group_id=group_id,
+            search_provider=search_provider,
+        )
 
     async def delete_managed(self, rollout_handle: str) -> None:
         """`Rollouts.delete_managed`, in the client's pool."""

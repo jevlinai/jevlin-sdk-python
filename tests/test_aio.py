@@ -11,8 +11,8 @@ from typing import Any
 from unittest import mock
 
 import jevlin
-from jevlin import DEFAULT_BASE_URL, AsyncClient, Client, ConfigError, Secret
-from jevlin.aio import AsyncRunKeys
+from jevlin import DEFAULT_BASE_URL, AsyncClient, Client, ConfigError, Limits, Rollouts, Secret, Traces
+from jevlin.aio import AsyncLimits, AsyncRollouts, AsyncRunKeys, AsyncTraces
 from jevlin.client import Client as CoreClient
 from jevlin.rl import RunBudget
 from jevlin.run_keys import RunKeys
@@ -343,6 +343,84 @@ class CallTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(minted.info.id, RUN_KEY_ID)
         self.assertEqual([c.method for c in transport.calls], ["GET", "DELETE", "POST"])
         self.assertEqual(leaked(repr(minted)), [])
+
+_ROLLOUT = {"question_id": "q", "rollout_id": "r"}
+# every coroutine that stands for a synchronous method: (the sync path, the async one's class, arguments to give)
+_TWINS: tuple[tuple[str, type[object], dict[str, Any]], ...] = (
+    ("rollouts.put_outcome", AsyncRollouts, {**_ROLLOUT, "answer": 1, "outcome": 2}),
+    ("rollouts.delete_outcomes", AsyncRollouts, {}),
+    ("rollouts.summary", AsyncRollouts, {}),
+    ("rollouts.export", AsyncRollouts, {}),
+    ("rollouts.create_managed", AsyncRollouts, {**_ROLLOUT, "arm": "a", "as_of": CUTOFF, "max_searches": 1, "max_reads": 1}),
+    ("rollouts.delete_managed", AsyncRollouts, {"rollout_handle": "rh"}),
+    ("traces.list", AsyncTraces, {}),
+    ("traces.get", AsyncTraces, {"trace_id": "t"}),
+    ("limits.get", AsyncLimits, {}),
+    ("limits.set", AsyncLimits, {}),
+    ("run_keys.mint", AsyncRunKeys, {"as_of": CUTOFF, "expires_at": CUTOFF, "budget": {}}),
+    ("run_keys.list", AsyncRunKeys, {}),
+    ("run_keys.revoke", AsyncRunKeys, {"run_key_id": "k"}),
+    ("account", AsyncClient, {}),
+    ("fast_sets", AsyncClient, {}),
+    ("feedback", AsyncClient, {"trace_id": "t", "events": []}),
+)
+_SYNC: dict[type[object], type[object]] = {
+    AsyncRollouts: Rollouts, AsyncTraces: Traces, AsyncLimits: Limits, AsyncRunKeys: RunKeys, AsyncClient: Client,
+}  # fmt: skip
+
+
+def _twin(client: AsyncClient, path: str) -> Callable[..., Awaitable[Any]]:
+    target: Any = client
+    for part in path.split("."):
+        target = getattr(target, part)
+    found: Callable[..., Awaitable[Any]] = target
+    return found
+
+
+class TwinTests(unittest.IsolatedAsyncioTestCase):
+    def test_every_twin_has_the_sync_methods_parameters(self) -> None:
+        def described(fn: Callable[..., object]) -> list[tuple[str, object, object, object]]:
+            return [(p.name, p.kind, p.default, p.annotation) for p in inspect.signature(fn).parameters.values()]
+
+        for path, owner, _ in _TWINS:
+            name = path.split(".")[-1]
+            with self.subTest(path):
+                self.assertEqual(described(getattr(owner, name)), described(getattr(_SYNC[owner], name)))
+
+    async def test_every_twin_runs_the_sync_method_in_the_pool_with_every_argument(self) -> None:
+        for path, owner, args in _TWINS:
+            ran: list[tuple[str, dict[str, object]]] = []
+            method = getattr(_SYNC[owner], path.split(".")[-1])
+            signature = inspect.signature(method)
+
+            def record(this: object, *a: object, **k: object) -> None:
+                given = signature.bind(this, *a, **k).arguments
+                given.pop("self")
+                ran.append((threading.current_thread().name, given))
+
+            # one argument at a time beyond the required ones: what is left out stays at its default
+            optional = [p.name for p in signature.parameters.values() if p.default is not p.empty]
+            with mock.patch.object(_SYNC[owner], path.split(".")[-1], record):
+                async with async_client(FakeTransport()) as client:
+                    for name in (None, *optional):
+                        given = dict(args) if name is None else {**args, name: name}
+                        ran.clear()
+                        await _twin(client, path)(**given)
+                        with self.subTest(path, argument=name):
+                            thread, got = ran[0]
+                            self.assertTrue(thread.startswith("jevlin"), thread)
+                            defaults = {p: signature.parameters[p].default for p in optional}
+                            self.assertEqual({**defaults, **got}, {**defaults, **given})
+
+    async def test_every_twin_refuses_a_closed_client(self) -> None:
+        transport = FakeTransport()
+        client = async_client(transport)
+        await client.aclose()
+        for path, _, args in _TWINS:
+            with self.subTest(path), self.assertRaises(RuntimeError):
+                await _twin(client, path)(**args)
+        self.assertEqual(transport.calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()
