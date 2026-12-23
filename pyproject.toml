@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jevlin"
-version = "0.2.2"
+version = "0.3.0"
 description = "jevlin gives your code and your agents one web search that asks several search engines at once and returns a single merged list, with every result naming the engines that found it."
 readme = "README.md"
 license = "Apache-2.0"
