@@ -95,7 +95,13 @@ def _compact(name: str, value: object) -> object:
         text = json.dumps(value, separators=(",", ":"), allow_nan=False, ensure_ascii=False)
     except (TypeError, ValueError, RecursionError):
         raise ValueError(f"{name} must be JSON") from None
-    if len(text.encode("utf-8")) > MAX_OUTCOME_BYTES:
+    try:
+        size: int | None = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        size = None
+    if size is None:  # raised out here, so the error holds none of the text
+        raise ValueError(f"{name} holds a lone surrogate")
+    if size > MAX_OUTCOME_BYTES:
         raise ValueError(f"{name} is over 16 KiB as compact JSON")
     return value
 

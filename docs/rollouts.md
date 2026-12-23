@@ -24,7 +24,7 @@ print(stored.stored, stored.expires_at)
 ```
 
 A write is an upsert keyed by `(question_id, rollout_id)`: a later write replaces the earlier one whole, so state
-every field. `answer` and `outcome` are required (any JSON, `None` included, each at most 16 KiB as compact JSON);
+every field. `answer` and `outcome` are required (any JSON, `None` included, each at most 16 KiB as compact JSON in UTF-8);
 `reward` and `resolved_at` are optional. The ids are 1 to 128 of `[A-Za-z0-9._:-]`. Outcomes are kept as long as
 the project's traces (30 days at most), counted from the last write.
 

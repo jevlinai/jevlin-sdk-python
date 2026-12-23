@@ -594,7 +594,12 @@ class Client:
             if not isinstance(as_of, str):
                 raise ValueError("as_of in a request body is an RFC 3339 string")
             guard = DatedGuard(as_of)
-        payload = None if body is None else json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        # an outcome goes as UTF-8, so the 16 KiB the service counts on each document is what `put_outcome` measured
+        payload = (
+            None
+            if body is None
+            else json.dumps(body, separators=(",", ":"), allow_nan=False, ensure_ascii=path != OUTCOME_PATH).encode("utf-8")
+        )
         url = self._base_url + path
         if query:
             url += "?" + urllib.parse.urlencode(list(query.items()))

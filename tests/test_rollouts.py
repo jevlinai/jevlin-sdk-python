@@ -129,6 +129,37 @@ class OutcomeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.put_outcome(question_id="q1", rollout_id="r1", answer="x" * (16384 - 1), outcome=1)
 
+    def test_non_ascii_documents_get_their_full_16_kib_as_utf8(self) -> None:
+        at_limit = "\u00e9" * 8191  # 8191 two-byte characters and two quotes: 16384 bytes
+        t = FakeTransport(ok(STORED))
+        r = make_client(t).rollouts
+        r.put_outcome(question_id="q1", rollout_id="r1", answer=at_limit, outcome=at_limit)
+        body = t.calls[0].body
+        assert body is not None
+        sent = ('"' + at_limit + '"').encode("utf-8")
+        self.assertEqual(len(sent), 16 * 1024)
+        self.assertIn(b'"answer":' + sent + b',"outcome":' + sent + b"}", body)
+        for name, over in (("one byte over", at_limit + "a"), ("one character over", "\u00e9" * 8192)):
+            for field in ("answer", "outcome"):
+                args: dict[str, Any] = {"question_id": "q1", "rollout_id": "r1", "answer": 1, "outcome": 2, field: over}
+                with self.subTest(name, field=field), self.assertRaises(ValueError):
+                    r.put_outcome(**args)
+        self.assertEqual(len(t.calls), 1)
+
+    def test_a_lone_surrogate_is_refused_without_repeating_anything(self) -> None:
+        t = FakeTransport()
+        for value in ("marker \ud800", {"marker \udfff": 1}):
+            with self.subTest(value=ascii(value)), self.assertRaises(ValueError) as cm:
+                make_client(t).rollouts.put_outcome(question_id="q1", rollout_id="r1", answer=value, outcome=1)
+            self.assertEqual(str(cm.exception), "answer holds a lone surrogate")
+            self.assertIsNone(cm.exception.__context__)
+        self.assertEqual(t.calls, [])
+
+    def test_only_the_outcome_body_goes_as_utf8(self) -> None:
+        t = FakeTransport(ok(search_body(as_of=None)))
+        make_client(t).search("\u00e9")
+        self.assertEqual(t.calls[0].body, b'{"query":"\\u00e9"}')
+
     def test_managed_close_sends_the_handle_and_tool_id_headers(self) -> None:
         t = FakeTransport(ok(STORED))
         make_client(t).rollouts.put_outcome(
