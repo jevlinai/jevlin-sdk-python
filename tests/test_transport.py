@@ -411,6 +411,8 @@ class BodyCapTests(unittest.TestCase):
         for method, url in (
             ("POST", export),
             ("GET", "https://api.jevlin.ai/v1/rollouts/summary"),
+            ("GET", "https://api.jevlin.ai/v1/rollouts/exports"),
+            ("GET", "https://api.jevlin.ai/v1/rollouts/export/r1"),
             ("GET", "https://api.jevlin.ai/v1/traces?before=/v1/rollouts/export"),
             ("POST", "https://api.jevlin.ai/v1/search"),
         ):

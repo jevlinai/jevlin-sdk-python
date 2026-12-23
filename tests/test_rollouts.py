@@ -2,22 +2,31 @@
 field by field against the API's OpenAPI contract (`OutcomeRequest`, `OutcomeStored`, `OutcomesDeleted`,
 `RolloutSummary`, `RolloutExportLine`, `RolloutExportEnd`, `ManagedRolloutCreate`, `ManagedRollout`)."""
 import asyncio
+import dataclasses
 import datetime as dt
 import json
 import unittest
 import urllib.parse
+from collections.abc import Callable
 from typing import Any
 
+import jevlin
 from jevlin import (
     AsyncClient,
     Client,
     HttpResponse,
+    ManagedRollout,
+    OutcomesDeleted,
+    OutcomeStored,
     RateLimited,
     RequestRefused,
+    RolloutExportPage,
+    RolloutSummary,
     Secret,
     SnapshotGuardError,
     UnexpectedResponse,
 )
+from jevlin.guard import DatedGuard
 from jevlin.rl import RunBudget
 from tests.fakes import (
     BASE_URL,
@@ -470,6 +479,85 @@ class ManagedCallTests(unittest.TestCase):
             self.assertEqual((cm.exception.status, cm.exception.request_id), (201, "req-8"))
 
 
+class ResultTests(unittest.TestCase):
+    """Every field of the results, from the contract's shapes."""
+
+    def test_an_outcome_stored_and_a_managed_close(self) -> None:
+        close = {**STORED, "rollout_handle": HANDLE, "state": "closing", "record_complete": False}
+        t = FakeTransport(ok(STORED), ok(close), ok({**STORED, "stored": "yes", "record_complete": 1}))
+        r = make_client(t).rollouts
+        args: dict[str, Any] = {"question_id": "q1", "rollout_id": "r1", "answer": 1, "outcome": 2}
+        plain, closed, odd = r.put_outcome(**args), r.put_outcome(**args), r.put_outcome(**args)
+        self.assertEqual((plain.rollout_handle, plain.state, plain.record_complete), (None, None, None))
+        self.assertEqual((closed.rollout_handle, closed.state, closed.record_complete), (HANDLE, "closing", False))
+        self.assertEqual((odd.stored, odd.record_complete), (False, None))
+
+    def test_a_managed_rollout_has_every_field_and_is_frozen(self) -> None:
+        got = ManagedRollout.from_wire(MANAGED, created=True)
+        for name in (
+            "rollout_handle", "contract", "question_id", "group_id", "rollout_id", "arm", "search_provider", "as_of",
+            "state", "created_at", "tool_deadline_at", "expires_at",
+        ):  # fmt: skip
+            with self.subTest(name):
+                self.assertEqual(getattr(got, name), MANAGED[name])
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            got.state = "closed"  # type: ignore[misc]
+        for cls in (OutcomeStored, OutcomesDeleted, RolloutSummary, RolloutExportPage):
+            with self.subTest(cls.__name__):
+                self.assertTrue(cls.__dataclass_params__.frozen)  # type: ignore[attr-defined]
+
+    def test_a_summarys_parts_and_a_deletes_selector(self) -> None:
+        wire = {**SUMMARY, "groups": [{"question_id": "q1", "group_id": "g1"}], "coverage": {"searches_retained": 1}}
+        t = FakeTransport(ok(wire), ok({"deleted": 1, "question_id": "q1"}))
+        r = make_client(t).rollouts
+        summary = r.summary()
+        self.assertEqual((list(summary.questions), list(summary.groups)), (wire["questions"], wire["groups"]))
+        self.assertEqual(summary.coverage, {"searches_retained": 1})
+        self.assertEqual(r.delete_outcomes(question_id="q1").question_id, "q1")
+
+    def test_every_result_carries_the_request_id(self) -> None:
+        head = {"x-request-id": "req-42"}
+        managed = HttpResponse(status=201, body=json.dumps(MANAGED).encode(), headers=head)
+        export = HttpResponse(status=200, body=json.dumps(END).encode(), headers=head)
+        calls: tuple[tuple[str, HttpResponse, Callable[[Client], Any]], ...] = (
+            ("put_outcome", ok(STORED, head), lambda c: c.rollouts.put_outcome(question_id="q", rollout_id="r", answer=1, outcome=1)),
+            ("delete_outcomes", ok({"deleted": 0}, head), lambda c: c.rollouts.delete_outcomes(group_id="g")),
+            ("summary", ok(SUMMARY, head), lambda c: c.rollouts.summary()),
+            ("export", export, lambda c: c.rollouts.export()),
+            ("create_managed", managed, lambda c: c.rollouts.create_managed(question_id="q", rollout_id="r", arm="a", as_of=CUTOFF, max_searches=1, max_reads=1)),
+            ("traces.list", ok({}, head), lambda c: c.traces.list()),
+            ("traces.get", ok({}, head), lambda c: c.traces.get("abc")),
+            ("account", ok({}, head), lambda c: c.account()),
+            ("limits.get", ok({}, head), lambda c: c.limits.get()),
+            ("limits.set", ok({}, head), lambda c: c.limits.set(daily_micros=1)),
+            ("fast_sets", ok({}, head), lambda c: c.fast_sets()),
+        )  # fmt: skip
+        for name, answer, call in calls:
+            with self.subTest(name):
+                self.assertEqual(call(make_client(FakeTransport(answer))).request_id, "req-42")
+
+    def test_the_public_names_are_exported(self) -> None:
+        for name in (
+            "Rollouts", "OutcomeStored", "OutcomesDeleted", "RolloutSummary", "RolloutExportPage", "ManagedRollout",
+            "SearchProvider", "Traces", "TracePage", "TraceSummary", "Trace", "FeedbackEvent", "FeedbackType",
+            "Account", "Limits", "LimitsState", "FastSets", "FastSet",
+        ):  # fmt: skip
+            with self.subTest(name):
+                self.assertIn(name, jevlin.__all__)
+                self.assertTrue(hasattr(jevlin, name))
+
+    def test_the_run_keys_secret_is_never_in_a_summary(self) -> None:
+        secret = "run-secret-0123456789abcdefgh"  # not a key shape
+        run = {"key": {"id": "k1", "key": secret, "label": "l " + secret.upper()}, "ledger": {}}
+        t = FakeTransport(ok({**SUMMARY, "run": run, "later": [secret]}, {"x-request-id": secret}))
+        got = make_client(t).rollouts.summary(run_key="k1")
+        assert got.run is not None
+        self.assertEqual(got.run["key"], {"id": "k1", "label": "l <redacted>"})
+        self.assertNotIn(secret, repr(got).lower())
+        self.assertNotIn(secret, repr(got.raw).lower())
+        self.assertIsNone(got.request_id)
+
+
 class SpendFreeTests(unittest.TestCase):
     def test_the_rollout_routes_take_no_slot_and_no_gate(self) -> None:
         limiter = RecorderLimiter()
@@ -496,6 +584,50 @@ class SpendFreeTests(unittest.TestCase):
             client._send("GET", "/v1/rollouts/summary", None, headers={"X-Other": "1"})
         with self.assertRaises(ValueError):
             client._send("POST", "/v1/search", {"query": "q"}, query={"a": "b"})
+
+    def test_the_seam_keeps_each_special_case_to_its_route(self) -> None:
+        t = FakeTransport()
+        client = make_client(t)
+        cases: tuple[tuple[str, str, dict[str, Any]], ...] = (
+            ("GET", "/v1/rollouts/summary", {"guard": DatedGuard(CUTOFF)}),
+            ("GET", "/v1/traces", {"ndjson": True}),
+            ("DELETE", "/v1/rollouts/outcome", {"success": 204}),
+            ("POST", "/v1/rollouts/outcome", {"success": 201, "also_ok": frozenset({200})}),
+            ("POST", "/v1/rollouts", {"success": 201, "also_ok": frozenset({202})}),
+        )
+        for method, path, kw in cases:
+            with self.subTest(path=path, kw=list(kw)), self.assertRaises(ValueError):
+                client._send(method, path, None, **kw)
+        self.assertEqual(t.calls, [])
+
+    def test_a_refused_value_is_refused_before_it_is_sent(self) -> None:
+        t = FakeTransport()
+        r = make_client(t).rollouts
+        managed: dict[str, Any] = {"question_id": "q", "rollout_id": "r", "arm": "a", "as_of": CUTOFF,
+                                   "max_searches": 1, "max_reads": 1}  # fmt: skip
+        outcome: dict[str, Any] = {"question_id": "q", "rollout_id": "r", "answer": 1, "outcome": 1}
+        cases: tuple[tuple[str, Callable[[], object]], ...] = (
+            ("reward -inf", lambda: r.put_outcome(**outcome, reward=float("-inf"))),
+            ("resolved_at before 1900", lambda: r.put_outcome(**outcome, resolved_at="1899-12-31T00:00:00Z")),
+            ("export rollout_id", lambda: r.export(rollout_id="has space")),
+            ("create group_id", lambda: r.create_managed(**managed, group_id="has space")),
+            ("create question_id", lambda: r.create_managed(**{**managed, "question_id": "has space"})),
+            ("create rollout_id", lambda: r.create_managed(**{**managed, "rollout_id": ""})),
+            ("create naive as_of", lambda: r.create_managed(**{**managed, "as_of": dt.datetime(2026, 1, 1)})),
+            ("short handle", lambda: r.delete_managed("rh_" + "0" * 31)),
+            ("long handle", lambda: r.delete_managed("rh_" + "0" * 33)),
+        )
+        for name, call in cases:
+            with self.subTest(name), self.assertRaises(ValueError):
+                call()
+        self.assertEqual(t.calls, [])
+
+    def test_a_create_sends_its_cutoff_in_utc(self) -> None:
+        t = FakeTransport(HttpResponse(status=201, body=json.dumps(MANAGED).encode()))
+        make_client(t).rollouts.create_managed(
+            question_id="q", rollout_id="r", arm="a", as_of="2025-01-01T02:00:00+02:00", max_searches=1, max_reads=1
+        )
+        self.assertEqual(t.calls[0].json()["as_of"], "2025-01-01T00:00:00Z")
 
     def test_the_key_never_reaches_a_repr(self) -> None:
         r = make_client(FakeTransport()).rollouts

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, get_args
 
 from .errors import UnexpectedResponse
+from .run_keys import _pop_listed_keys
 from .timeutil import fmt_z, parse_cutoff
 from .types import TAG_RE
 
@@ -128,7 +129,8 @@ def _maps(v: object) -> tuple[Mapping[str, object], ...]:
 
 @dataclass(frozen=True, slots=True)
 class OutcomeStored:
-    """`POST /v1/rollouts/outcome` 200."""
+    """`POST /v1/rollouts/outcome` 200. `rollout_handle`, `state` (`"closed"`, or `"closing"` while the close is
+    still being recorded) and `record_complete` come with a managed rollout's close, and are None otherwise."""
 
     stored: bool
     question_id: str
@@ -136,11 +138,15 @@ class OutcomeStored:
     group_id: str | None
     stored_at: str | None
     expires_at: str | None
+    rollout_handle: str | None
+    state: str | None
+    record_complete: bool | None
     request_id: str | None
     raw: Mapping[str, object]
 
     @classmethod
     def from_wire(cls, wire: Mapping[str, object], *, request_id: str | None = None) -> "OutcomeStored":
+        complete = wire.get("record_complete")
         return cls(
             stored=wire.get("stored") is True,
             question_id=_str_or_none(wire.get("question_id")) or "",
@@ -148,6 +154,9 @@ class OutcomeStored:
             group_id=_str_or_none(wire.get("group_id")),
             stored_at=_str_or_none(wire.get("stored_at")),
             expires_at=_str_or_none(wire.get("expires_at")),
+            rollout_handle=_str_or_none(wire.get("rollout_handle")),
+            state=_str_or_none(wire.get("state")),
+            record_complete=complete if isinstance(complete, bool) else None,
             request_id=request_id,
             raw=wire,
         )
@@ -342,7 +351,8 @@ class Rollouts:
         self, *, question_id: str | None = None, rollout_id: str | None = None, group_id: str | None = None
     ) -> OutcomesDeleted:
         """`DELETE /v1/rollouts/outcome`, your own outcomes only: `question_id` with `rollout_id` (one rollout's),
-        `question_id` alone (every rollout of it) or `group_id` alone. Any other combination is a ValueError."""
+        `question_id` alone (every rollout of it) or `group_id` alone. Any other combination is a ValueError.
+        `deleted` counts what the last attempt removed: after a retry, an earlier attempt may have removed more."""
         if group_id is not None:
             if question_id is not None or rollout_id is not None:
                 raise ValueError("group_id is the whole selector")
@@ -374,7 +384,7 @@ class Rollouts:
         """`GET /v1/rollouts/summary` (key scope `read`): one page of rollouts with their search and page-read
         counts, summed per question, per group and overall. `run_key` is a run key's id: the page is then that
         key's group and the answer gains `run`; it cannot go with `group_id` or `view="managed"`.
-        `view="managed"` lists managed rollouts; `rollout_handle` needs it."""
+        `view="managed"` lists managed rollouts; `rollout_handle` needs it. `run["key"]` never holds a secret."""
         query = _read_query(question_id, group_id, since, until, cursor, limit, view, rollout_handle, max_limit=1000)
         if run_key is not None:
             if group_id is not None or view is not None:
@@ -383,7 +393,16 @@ class Rollouts:
                 raise ValueError("run_key is a run key's id")
             query["run_key"] = run_key
         reply = self._client._send("GET", SUMMARY_PATH, None, query=query)
-        return RolloutSummary.from_wire(reply.body, request_id=reply.request_id)
+        request_id = reply.request_id
+        run = reply.body.get("run")
+        if isinstance(run, dict):
+            # as for a run-key listing: a secret under `run.key` is popped, and gone from every string
+            listed = _pop_listed_keys([run.get("key")])
+            held: list[object] = [reply.body, request_id]
+            self._client._scrub_with_own_key(held, listed)
+            if held[1] != request_id:
+                request_id = None
+        return RolloutSummary.from_wire(reply.body, request_id=request_id)
 
     def export(
         self,

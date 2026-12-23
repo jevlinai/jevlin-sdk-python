@@ -25,7 +25,15 @@ from .evidence import DateEvidence
 from .guard import DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, parse_retry_after
-from .rollouts import ManagedRollout, OutcomesDeleted, OutcomeStored, RolloutExportPage, Rollouts, RolloutSummary
+from .rollouts import (
+    ManagedRollout,
+    OutcomesDeleted,
+    OutcomeStored,
+    RolloutExportPage,
+    Rollouts,
+    RolloutSummary,
+    SearchProvider,
+)
 from .run_keys import KeyBudget, MintResult, RunKeyInfo
 from .traces import FeedbackEvent, FeedbackType, Trace, TracePage, Traces, TraceSummary
 from .transport import HttpResponse, Transport, UrllibTransport
@@ -90,6 +98,7 @@ __all__ = [
     "RunKeyNotRevoked",
     "RunKeyMismatch",
     "RunKeyWriteError",
+    "SearchProvider",
     "SearchResult",
     "Secret",
     "ServerError",

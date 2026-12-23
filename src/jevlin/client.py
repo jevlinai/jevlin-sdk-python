@@ -512,9 +512,10 @@ class Client:
 
         The rollout routes (`/v1/rollouts`, `/v1/rollouts/outcome`, `/v1/rollouts/export`, `/v1/rollouts/summary`)
         are recognised by path too: they spend nothing, so they take no limiter slot, no gate and no guard. `query`
-        (a mapping of text to text, URL-encoded here) and `headers` (`Jevlin-Rollout`, `Jevlin-Tool-Id`) are the
-        only ways to add either; `headers` is also allowed on search and fetch. With `ndjson` the 200 body is
-        newline-delimited JSON objects, returned as `{"lines": [...]}`.
+        (a mapping of text to text, URL-encoded here) is the only way to add a query. `headers` is allowed on every
+        route this method knows, and may hold `Jevlin-Rollout` and `Jevlin-Tool-Id` only; the service judges what a
+        route does with them. With `ndjson` the 200 body is newline-delimited JSON objects, returned as
+        `{"lines": [...]}`.
 
         The trace, feedback, account, limits and fast-set routes (`/v1/traces`, `/v1/traces/{id}`, `/v1/feedback`,
         `/v1/account`, `/v1/limits`, `/v1/fast-sets`) are recognised by path in the same way, with the same
@@ -524,7 +525,8 @@ class Client:
         rollout create (`POST /v1/rollouts`), 202 on feedback (`POST /v1/feedback`, whose body is not read), or 204
         on a managed delete (`DELETE /v1/rollouts`), whose body is empty. Any other 2xx is an `UnexpectedResponse`.
         `keep_message` names service codes whose `message` the raised error keeps in `.message`, redacted (see
-        `JevlinError`).
+        `JevlinError`). `also_ok` is empty, or `{200}` beside `success=201` on a managed create, whose exact retry is
+        answered 200.
 
         A search or fetch body with `as_of` and no `guard` gets `DatedGuard(body["as_of"])`. Other routes get no
         default guard (a guard covers only the two dated routes). A

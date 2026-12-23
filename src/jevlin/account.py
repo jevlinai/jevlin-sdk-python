@@ -165,7 +165,10 @@ class Limits:
     ) -> LimitsState:
         """`POST /v1/limits` (key scope `limits`): set the caps named, in micro-dollars. A window left out is not
         sent and stays as it is; 0 clears that window's cap. At least one window is required. The service refuses
-        a pinned run key (`403 pinned_key_dated_only`)."""
+        a pinned run key (`403 pinned_key_dated_only`).
+
+        A `ServerError` with the code `reload_failed` (502) means the caps were saved, and are not yet in
+        force."""
         body: dict[str, object] = {}
         for name, value in (
             ("daily_micros", daily_micros),
