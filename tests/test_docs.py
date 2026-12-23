@@ -28,8 +28,8 @@ from typing import Any
 
 import jevlin.rl
 import jevlin.tools
-from jevlin import AsyncClient, Client, DatedGuard, KeyBudget, KeySource, RetryPolicy, Secret
-from jevlin.aio import AsyncRunKeys
+from jevlin import AsyncClient, Client, DatedGuard, FeedbackEvent, KeyBudget, KeySource, Limits, RetryPolicy, Secret, Traces
+from jevlin.aio import AsyncLimits, AsyncRunKeys, AsyncTraces
 from jevlin.run_keys import RunKeys
 from jevlin.transport import MAX_BODY_BYTES
 
@@ -50,6 +50,7 @@ CLASSES: dict[str, type[object]] = {
     "AsyncToolSet": jevlin.tools.AsyncToolSet,
     "Client": Client,
     "DatedGuard": DatedGuard,
+    "FeedbackEvent": FeedbackEvent,
     "KeyBudget": KeyBudget,
     "KeySource": KeySource,
     "RetryPolicy": RetryPolicy,
@@ -58,7 +59,12 @@ CLASSES: dict[str, type[object]] = {
     "Secret": Secret,
     "ToolSet": jevlin.tools.ToolSet,
 }
-RUN_KEYS: dict[type[object], type[object]] = {Client: RunKeys, AsyncClient: AsyncRunKeys}
+# the objects a client's properties return: a property's type is not among a class's annotations
+SUB_CLIENTS: dict[str, dict[type[object], type[object]]] = {
+    "limits": {Client: Limits, AsyncClient: AsyncLimits},
+    "run_keys": {Client: RunKeys, AsyncClient: AsyncRunKeys},
+    "traces": {Client: Traces, AsyncClient: AsyncTraces},
+}
 # a call to one of these on a name the check cannot place is a failure, not a skip
 METHOD_NAMES = frozenset(
     name
@@ -144,8 +150,8 @@ class CallChecker(ast.NodeVisitor):
             owner = self.type_of(node.value)
             if owner is None:
                 return None
-            if node.attr == "run_keys":
-                return RUN_KEYS.get(owner)
+            if owner in (Client, AsyncClient) and node.attr in SUB_CLIENTS:
+                return SUB_CLIENTS[node.attr][owner]
             return _package_class(_hints(owner).get(node.attr))
         return None
 
@@ -418,6 +424,14 @@ class DocBlockTests(unittest.TestCase):
             "ToolSet.definitions",
             "ToolSet.call",
             "AnswerKeyGuard",
+            "Client.account",
+            "Client.fast_sets",
+            "Client.feedback",
+            "FeedbackEvent",
+            "Traces.list",
+            "Traces.get",
+            "Limits.get",
+            "Limits.set",
         ):
             with self.subTest(checked=label):
                 self.assertIn(label, checked)
@@ -448,6 +462,12 @@ class DocBlockTests(unittest.TestCase):
             "Citation.published",
             "FetchResult.pages",
             "MintResult.info",
+            "Account.spend",
+            "LimitsState.today",
+            "FastSet.name",
+            "TracePage.traces",
+            "TraceSummary.trace_id",
+            "Trace.response",
         ):
             with self.subTest(read=label):
                 self.assertIn(label, read)
@@ -469,6 +489,8 @@ class DocBlockTests(unittest.TestCase):
         cases = (
             ("getting-started.md", "Client(key=", "Client(keys=", "Client"),
             ("search.md", "max_chars=4000", "max_char=4000", "Client.fetch"),
+            ("account.md", "limit=20", "limits=20", "Traces.list"),
+            ("account.md", "daily_micros=", "day_micros=", "Limits.set"),
             ("run-keys.md", "secret_file=", "secret_path=", "RunKeys.mint"),
             ("run-keys.md", 'KeySource.from_file("run-7.key")', 'KeySource.from_file("run-7.key", "x")', "KeySource.from_file"),
             ("run-keys.md", 'group_id="step-412")', 'group="step-412")', "RolloutTag"),
