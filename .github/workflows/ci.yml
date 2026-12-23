@@ -18,7 +18,7 @@ env:
 jobs:
   unit-tests:
     name: unit tests (${{ matrix.os }}, ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner || matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -26,7 +26,10 @@ jobs:
         os: [ubuntu-24.04]
         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         include:
+          # An Intel machine: GitHub often has no Apple silicon one free, and cancels the job unstarted. The package
+          # is pure Python. `os` names the check, which the branch rules require by that name.
           - os: macos-15
+            runner: macos-15-intel
             python: "3.13"
           - os: windows-2025
             python: "3.13"
