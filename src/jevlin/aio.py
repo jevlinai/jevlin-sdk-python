@@ -21,11 +21,21 @@ from collections.abc import Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Any, TypeVar
 
+from .account import Account, FastSets, LimitsState
 from .client import DEFAULT_BASE_URL, Client, Gate, Limiter
 from .guard import DatedGuard
 from .keys import Secret
 from .retry import RetryPolicy
+from .rollouts import (
+    ManagedRollout,
+    OutcomesDeleted,
+    OutcomeStored,
+    RolloutExportPage,
+    RolloutSummary,
+    SearchProvider,
+)
 from .run_keys import KeyBudget, MintResult, RunKeyInfo
+from .traces import FeedbackEvent, Trace, TracePage
 from .transport import Transport
 from .types import FetchResult, SearchResult
 
@@ -41,8 +51,8 @@ def _concurrency(value: object) -> int:
 
 
 class AsyncClient:
-    """The client's calls as coroutines: `search`, `fetch`, and `run_keys` (`mint`, `list`, `revoke`), each with
-    the parameters of the synchronous method.
+    """The client's calls as coroutines: `search`, `fetch`, `feedback`, `account`, `fast_sets`, and those of
+    `rollouts`, `run_keys`, `traces` and `limits`, each with the parameters of the synchronous method.
 
     `AsyncClient` takes `Client`'s parameters, with the same defaults (`base_url=DEFAULT_BASE_URL`, `key=None` for
     the `JEVLIN_API_KEY` variable), and builds one `Client` from them; `AsyncClient.from_client(client)` wraps one
@@ -146,6 +156,8 @@ class AsyncClient:
         view: str | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> SearchResult:
         """`Client.search`, in this client's pool."""
         return await self._run(
@@ -160,6 +172,8 @@ class AsyncClient:
             view=view,
             use=use,
             guard=guard,
+            rollout_handle=rollout_handle,
+            tool_id=tool_id,
         )
 
     async def fetch(
@@ -172,6 +186,8 @@ class AsyncClient:
         rollout: Mapping[str, str] | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> FetchResult:
         """`Client.fetch`, in this client's pool."""
         return await self._run(
@@ -183,7 +199,36 @@ class AsyncClient:
             rollout=rollout,
             use=use,
             guard=guard,
+            rollout_handle=rollout_handle,
+            tool_id=tool_id,
         )
+
+    async def account(self) -> Account:
+        """`Client.account`, in this client's pool."""
+        return await self._run(self._client.account)
+
+    async def fast_sets(self) -> FastSets:
+        """`Client.fast_sets`, in this client's pool."""
+        return await self._run(self._client.fast_sets)
+
+    async def feedback(self, trace_id: str, events: Sequence[FeedbackEvent | Mapping[str, str | None]]) -> None:
+        """`Client.feedback`, in this client's pool."""
+        return await self._run(self._client.feedback, trace_id, events)
+
+    @property
+    def traces(self) -> "AsyncTraces":
+        """Your stored requests as coroutines (see `Client.traces`). No date guard covers them."""
+        return AsyncTraces(self)
+
+    @property
+    def limits(self) -> "AsyncLimits":
+        """The project's own spend caps as coroutines (see `Client.limits`)."""
+        return AsyncLimits(self)
+
+    @property
+    def rollouts(self) -> "AsyncRollouts":
+        """Outcomes, summary, export and managed rollouts as coroutines (see `Client.rollouts`)."""
+        return AsyncRollouts(self)
 
     @property
     def run_keys(self) -> "AsyncRunKeys":
@@ -258,3 +303,196 @@ class AsyncRunKeys:
     async def revoke(self, run_key_id: str) -> str:
         """`RunKeys.revoke`, in the client's pool."""
         return await self._owner._run(self._owner._client.run_keys.revoke, run_key_id)
+
+
+class AsyncRollouts:
+    """`AsyncClient.rollouts`: `Rollouts`' calls as coroutines, in the client's pool."""
+
+    __slots__ = ("_owner",)
+
+    def __init__(self, owner: AsyncClient) -> None:
+        self._owner = owner
+
+    def __repr__(self) -> str:
+        return f"AsyncRollouts({self._owner!r})"
+
+    async def put_outcome(
+        self,
+        *,
+        question_id: str,
+        rollout_id: str,
+        answer: object,
+        outcome: object,
+        group_id: str | None = None,
+        reward: float | None = None,
+        resolved_at: dt.datetime | str | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
+    ) -> OutcomeStored:
+        """`Rollouts.put_outcome`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.rollouts.put_outcome,
+            question_id=question_id,
+            rollout_id=rollout_id,
+            answer=answer,
+            outcome=outcome,
+            group_id=group_id,
+            reward=reward,
+            resolved_at=resolved_at,
+            rollout_handle=rollout_handle,
+            tool_id=tool_id,
+        )
+
+    async def delete_outcomes(
+        self, *, question_id: str | None = None, rollout_id: str | None = None, group_id: str | None = None
+    ) -> OutcomesDeleted:
+        """`Rollouts.delete_outcomes`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.rollouts.delete_outcomes,
+            question_id=question_id,
+            rollout_id=rollout_id,
+            group_id=group_id,
+        )
+
+    async def summary(
+        self,
+        *,
+        question_id: str | None = None,
+        group_id: str | None = None,
+        since: dt.datetime | str | None = None,
+        until: dt.datetime | str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        view: str | None = None,
+        rollout_handle: str | None = None,
+        run_key: str | None = None,
+    ) -> RolloutSummary:
+        """`Rollouts.summary`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.rollouts.summary,
+            question_id=question_id,
+            group_id=group_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            view=view,
+            rollout_handle=rollout_handle,
+            run_key=run_key,
+        )
+
+    async def export(
+        self,
+        *,
+        question_id: str | None = None,
+        group_id: str | None = None,
+        rollout_id: str | None = None,
+        since: dt.datetime | str | None = None,
+        until: dt.datetime | str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        view: str | None = None,
+        rollout_handle: str | None = None,
+    ) -> RolloutExportPage:
+        """`Rollouts.export`, in the client's pool. No date guard checks its documents."""
+        return await self._owner._run(
+            self._owner._client.rollouts.export,
+            question_id=question_id,
+            group_id=group_id,
+            rollout_id=rollout_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            view=view,
+            rollout_handle=rollout_handle,
+        )
+
+    async def create_managed(
+        self,
+        *,
+        question_id: str,
+        rollout_id: str,
+        arm: str,
+        as_of: dt.datetime | str,
+        max_searches: int,
+        max_reads: int,
+        group_id: str | None = None,
+        search_provider: SearchProvider | None = None,
+    ) -> ManagedRollout:
+        """`Rollouts.create_managed`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.rollouts.create_managed,
+            question_id=question_id,
+            rollout_id=rollout_id,
+            arm=arm,
+            as_of=as_of,
+            max_searches=max_searches,
+            max_reads=max_reads,
+            group_id=group_id,
+            search_provider=search_provider,
+        )
+
+    async def delete_managed(self, rollout_handle: str) -> None:
+        """`Rollouts.delete_managed`, in the client's pool."""
+        return await self._owner._run(self._owner._client.rollouts.delete_managed, rollout_handle)
+
+
+class AsyncTraces:
+    """`AsyncClient.traces`: `Traces`' calls as coroutines, in the client's pool."""
+
+    __slots__ = ("_owner",)
+
+    def __init__(self, owner: AsyncClient) -> None:
+        self._owner = owner
+
+    def __repr__(self) -> str:
+        return f"AsyncTraces({self._owner!r})"
+
+    async def list(
+        self,
+        *,
+        limit: int | None = None,
+        before: dt.datetime | str | None = None,
+        since: dt.datetime | str | None = None,
+        until: dt.datetime | str | None = None,
+    ) -> TracePage:
+        """`Traces.list`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.traces.list, limit=limit, before=before, since=since, until=until
+        )
+
+    async def get(self, trace_id: str) -> Trace:
+        """`Traces.get`, in the client's pool. No date guard checks the stored answer."""
+        return await self._owner._run(self._owner._client.traces.get, trace_id)
+
+
+class AsyncLimits:
+    """`AsyncClient.limits`: `Limits`' calls as coroutines, in the client's pool."""
+
+    __slots__ = ("_owner",)
+
+    def __init__(self, owner: AsyncClient) -> None:
+        self._owner = owner
+
+    def __repr__(self) -> str:
+        return f"AsyncLimits({self._owner!r})"
+
+    async def get(self) -> LimitsState:
+        """`Limits.get`, in the client's pool."""
+        return await self._owner._run(self._owner._client.limits.get)
+
+    async def set(
+        self,
+        *,
+        daily_micros: int | None = None,
+        weekly_micros: int | None = None,
+        monthly_micros: int | None = None,
+    ) -> LimitsState:
+        """`Limits.set`, in the client's pool."""
+        return await self._owner._run(
+            self._owner._client.limits.set,
+            daily_micros=daily_micros,
+            weekly_micros=weekly_micros,
+            monthly_micros=monthly_micros,
+        )

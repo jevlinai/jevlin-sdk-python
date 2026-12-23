@@ -386,6 +386,75 @@ class FrameLocalsTests(unittest.TestCase):
                 self.check(raised(call), ValueError, "method = ")
 
 
+HANDLE = "rh_" + "0123456789abcdef" * 2
+END_LINE: dict[str, object] = {"kind": "end", "rollouts": 0, "next_cursor": ""}
+ROLLOUT_CALLS: dict[str, Callable[[Client], object]] = {
+    "put_outcome": lambda c: c.rollouts.put_outcome(
+        question_id="q", rollout_id="r", answer=1, outcome=1, rollout_handle=HANDLE, tool_id="t"
+    ),
+    "delete_outcomes": lambda c: c.rollouts.delete_outcomes(group_id="g"),
+    "summary": lambda c: c.rollouts.summary(run_key="k1"),
+    "export": lambda c: c.rollouts.export(),
+    "create_managed": lambda c: c.rollouts.create_managed(
+        question_id="q", rollout_id="r", arm="a", as_of=CUTOFF, max_searches=1, max_reads=1
+    ),
+    "delete_managed": lambda c: c.rollouts.delete_managed(HANDLE),
+}
+
+
+def echoed_success(name: str, key: str) -> HttpResponse:
+    headers = {"x-request-id": key}
+    body: dict[str, object] = {"request_id": key, "question_id": key, "rollout_handle": key, "later": [key], key: key}
+    if name == "summary":
+        body = {**body, "totals": {"note": key}, "run": {"key": {"id": key}, "ledger": {"note": key}}}
+    if name == "export":
+        lines = [{"kind": "rollout", "answer": key, key: key}, {**END_LINE, "next_cursor": key}]
+        return HttpResponse(status=200, body=b"\n".join(json.dumps(x).encode() for x in lines), headers=headers)
+    code = {"create_managed": 201, "delete_managed": 204}.get(name, 200)
+    return HttpResponse(status=code, body=b"" if code == 204 else json.dumps(body).encode(), headers=headers)
+
+
+class RolloutRouteKeyTests(unittest.TestCase):
+    def test_an_echoed_key_is_in_no_result_and_no_log(self) -> None:
+        for name, call in ROLLOUT_CALLS.items():
+            client = make_client(FakeTransport(echoed_success(name, SENTINEL)))
+            with self.subTest(name), LogCapture().active() as logs:
+                result = call(client)
+                for text in (repr(result), repr(getattr(result, "raw", None)), repr(client.rollouts), logs.text()):
+                    self.assertFalse(has_part(text), text)
+
+    def test_an_echoed_key_is_in_no_error_and_no_log(self) -> None:
+        body = ('{"error":"%s","code":"%s","request_id":"%s"}' % (SENTINEL, SENTINEL, SENTINEL)).encode()
+        for name, call in ROLLOUT_CALLS.items():
+            for code in (400, 403, 500):
+                answer_ = HttpResponse(status=code, body=body, headers={"x-request-id": SENTINEL})
+                client = make_client(FakeTransport(answer_, answer_))
+                with self.subTest(name, code=code), LogCapture().active() as logs:
+                    exc = raised(lambda: call(client))
+                    for text in (str(exc), repr(exc), repr(vars(exc)), "".join(traceback.format_exception(exc)), logs.text()):
+                        self.assertFalse(has_part(text), text)
+
+    def test_no_frame_of_an_error_holds_the_key(self) -> None:
+        # the answers do not echo the key, so it could reach a frame only through the client
+        for name, call in ROLLOUT_CALLS.items():
+            paths: list[tuple[str, Callable[[], FakeTransport], type[BaseException]]] = [
+                ("400", lambda: FakeTransport(status(400)), RequestRefused),
+                ("5xx twice", lambda: FakeTransport(status(500), status(502)), ServerError),
+                ("no response", lambda: FakeTransport(no_response()), TransportError),
+                ("unexpected status", lambda: FakeTransport(HttpResponse(status=299, body=b"{}")), UnexpectedResponse),
+            ]
+            for path, transport, kind in paths:
+                with self.subTest(name, path=path):
+                    exc = raised(lambda: call(make_client(transport())))
+                    self.assertIsInstance(exc, kind)
+                    text = rendered_with_locals(exc)
+                    self.assertIn("self = Client(base_url=", text)
+                    self.assertFalse(has_part(text))
+        cut = raised(lambda: ROLLOUT_CALLS["export"](make_client(FakeTransport(HttpResponse(status=200, body=b"")))))
+        self.assertIsInstance(cut, UnexpectedResponse)
+        self.assertFalse(has_part(rendered_with_locals(cut)))
+
+
 class WhereTheKeyGoesTests(unittest.TestCase):
     def test_one_authorization_header_reaches_the_transport_and_nothing_else_holds_it(self) -> None:
         transport = FakeTransport(ok(search_body(as_of=None)))

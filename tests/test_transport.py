@@ -19,7 +19,7 @@ from unittest import mock
 
 from jevlin import Client, HttpResponse, Secret, TransportError, UnexpectedResponse, UrllibTransport, __version__
 from tests import local_socketpair
-from jevlin.transport import MAX_BODY_BYTES, _Deadline, _stdlib_verify_flags
+from jevlin.transport import MAX_BODY_BYTES, MAX_EXPORT_BYTES, _Deadline, _stdlib_verify_flags, body_cap
 from tests.fakes import (
     SENTINEL,
     FakeOpener,
@@ -404,6 +404,32 @@ class BodyCapTests(unittest.TestCase):
         self.assertEqual(cm.exception.status, 200)
         self.assertIn("too large", str(cm.exception))
         self.assertEqual([(r.http_status, r.request_id, r.cost_micros) for r in gate.records], [(200, "req-big-1", None)])
+
+    def test_only_the_rollout_export_reads_past_the_usual_cap(self) -> None:
+        export = "https://api.jevlin.ai/v1/rollouts/export"
+        self.assertEqual(body_cap("GET", export + "?limit=1&cursor=abc"), MAX_EXPORT_BYTES)
+        for method, url in (
+            ("POST", export),
+            ("GET", "https://api.jevlin.ai/v1/rollouts/summary"),
+            ("GET", "https://api.jevlin.ai/v1/rollouts/exports"),
+            ("GET", "https://api.jevlin.ai/v1/rollouts/export/r1"),
+            ("GET", "https://api.jevlin.ai/v1/traces?before=/v1/rollouts/export"),
+            ("POST", "https://api.jevlin.ai/v1/search"),
+        ):
+            with self.subTest(method=method, url=url):
+                self.assertEqual(body_cap(method, url), MAX_BODY_BYTES)
+        # one rollout past the usual cap arrives whole, through the client
+        line = b'{"kind":"rollout","rollout_id":"r1","text":"' + b"x" * (9 * 1024 * 1024) + b'"}\n{"kind":"end","next_cursor":""}\n'
+        opener = FakeOpener(FakeResponse(200, line))
+        client = Client("https://api.jevlin.ai", Secret(SENTINEL), transport=transport_with(opener))
+        page = client.rollouts.export(rollout_id="r1")
+        self.assertEqual([len(str(r["text"])) for r in page.lines], [9 * 1024 * 1024])
+        # past its own cap (lowered here) it is refused, not cut
+        with mock.patch("jevlin.transport.MAX_EXPORT_BYTES", 1024):
+            resp = do(transport_with(FakeOpener(FakeResponse(200, b"x" * 1025))), url=export)
+            self.assertEqual((resp.status, resp.body, resp.error), (200, b"", "body too large"))
+            resp = do(transport_with(FakeOpener(FakeResponse(200, b"x" * 1024))), url=export)
+            self.assertEqual((resp.status, len(resp.body), resp.error), (200, 1024, None))
 
     def test_a_big_error_body_is_capped_too(self) -> None:
         err = urllib.error.HTTPError("https://api.jevlin.ai/x", 500, "x", http.client.HTTPMessage(), BytesIO(b"x" * (9 * 1024 * 1024)))

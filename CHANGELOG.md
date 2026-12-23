@@ -2,6 +2,36 @@
 
 All notable changes to this package are listed here, in the style of Keep a Changelog.
 
+## [Unreleased]
+
+### Added
+
+- `Client.rollouts` and `AsyncClient.rollouts` (`Rollouts`, `AsyncRollouts`): `put_outcome` and `delete_outcomes`
+  (`POST` and `DELETE /v1/rollouts/outcome`), `summary` (`GET /v1/rollouts/summary`, with its `run_key` filter and
+  `view="managed"`), `export` (`GET /v1/rollouts/export`, NDJSON read a page at a time), and `create_managed` and
+  `delete_managed` (`POST` and `DELETE /v1/rollouts`). Results: `OutcomeStored`, `OutcomesDeleted`,
+  `RolloutSummary`, `RolloutExportPage`, `ManagedRollout`. The default transport reads up to 128 MiB of an export page;
+  every other answer keeps its 8 MiB cap. `SearchProvider` is exported.
+- An export page with no end line, or one that failed before its first whole rollout, is an `UnexpectedResponse`, never
+  taken for the last page. An outcome is sent as UTF-8, as its 16 KiB is measured. A `key` field inside a summary's
+  `run["key"]`, where a run key's secret would be, is dropped.
+- `rollout_handle` and `tool_id` on `search` and `fetch` (sync and async): the `Jevlin-Rollout` and `Jevlin-Tool-Id`
+  headers of a managed rollout's calls. A search and a read take both or neither.
+- `search_provider` (`"keenable"` or `"perplexity-search"`, optional, not sent when left out) on `create_managed`,
+  and `ManagedRollout.search_provider`.
+- [Rollouts](docs/rollouts.md) guide.
+- `client.traces` (`list`, `get`: `GET /v1/traces` and `/v1/traces/{id}`) and `client.feedback` (`POST /v1/feedback`,
+  retried on a 429 only). No date guard covers a trace. Results: `TracePage`, `TraceSummary`, `Trace`; input:
+  `FeedbackEvent`, `FeedbackType`.
+- `client.account()` (`GET /v1/account`), `client.limits` (`get`, `set`: `GET` and `POST /v1/limits`) and
+  `client.fast_sets()` (`GET /v1/fast-sets`). Results: `Account`, `LimitsState`, `FastSets`, `FastSet`.
+- All of them on `AsyncClient` too. [Account, limits, traces and feedback](docs/account.md) guide.
+
+### Changed
+
+- Docs: `keenable` is named wherever providers are listed, `balanced` is Exa, Brave, Parallel and Keenable, and run
+  keys are described as live.
+
 ## [0.2.2] - 2026-12-13
 
 ### Added

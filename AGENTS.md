@@ -108,7 +108,7 @@ A change that breaks one of these is wrong even when every check passes.
 
 ## Layout
 
-- `src/jevlin/`: the package. `client.py` (`Client`), `aio.py` (`AsyncClient`), `run_keys.py`, `keys.py`
+- `src/jevlin/`: the package. `client.py` (`Client`), `aio.py` (`AsyncClient`), `run_keys.py`, `rollouts.py` (outcomes, summary, export, managed rollouts), `traces.py` (traces, feedback), `account.py` (account, limits, fast sets), `keys.py`
   (`Secret`, `KeySource`), `guard.py` and `timeutil.py` (the cutoff guard), `evidence.py` (date evidence),
   `types.py` (typed results), `errors.py`, `retry.py`, `transport.py`, `tools.py` (`ToolSet`, `AsyncToolSet`,
   `AnswerKeyGuard`), `rl/` (`AccountLimiter`, `RunBudget`, `RolloutTag`), `_version.py` and `py.typed`.

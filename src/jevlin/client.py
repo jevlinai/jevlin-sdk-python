@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 from ._version import __version__
+from .account import Account, FastSets, Limits, account_route_methods, get_account, get_fast_sets
 from .errors import (
     AuthError,
     JevlinError,
@@ -27,8 +28,18 @@ from .errors import (
 from .guard import FETCH_PATH, SEARCH_PATH, DatedGuard
 from .keys import KeySource, Secret
 from .retry import RetryPolicy, _finite, parse_retry_after
+from .rollouts import OUTCOME_PATH, Rollouts, check_extra_headers, rollout_route_methods, tool_call_headers
 from .run_keys import RUN_KEYS_PATH, RunKeys, echoes_key, key_route_methods, scrub_keys
 from .timeutil import fmt_z, parse_cutoff
+from .traces import (
+    FEEDBACK_PATH,
+    TRACES_PATH,
+    FeedbackEvent,
+    Traces,
+    logged_path,
+    send_feedback,
+    trace_route_methods,
+)
 from .transport import MAX_TIMEOUT_S, HttpResponse, Transport, UrllibTransport
 from .types import SOURCE_ID_RE, CallRecord, FetchResult, SearchResult, validate_rollout
 
@@ -278,11 +289,44 @@ class Client:
         return f"Client(base_url={getattr(self, '_base_url', None)!r}, key=<redacted>)"
 
     @property
+    def rollouts(self) -> Rollouts:
+        """Rollout outcomes, summary, export and managed rollouts. See `Rollouts`."""
+        return Rollouts(self)
+
+    @property
     def run_keys(self) -> RunKeys:
         """Pinned run keys: `mint`, `list` and `revoke`. The client's key must hold `keys:mint`."""
         return RunKeys(self)
 
+    @property
+    def traces(self) -> Traces:
+        """Your stored requests: `list` and `get`. No date guard covers them. See `Traces`."""
+        return Traces(self)
+
+    @property
+    def limits(self) -> Limits:
+        """The project's own spend caps: `get` and `set`. See `Limits`."""
+        return Limits(self)
+
     # ------------------------------------------------------------------ public calls
+
+    def account(self) -> Account:
+        """`GET /v1/account` (key scope `read`): the calling key, its rate, spend, caps and retention."""
+        return get_account(self)
+
+    def fast_sets(self) -> FastSets:
+        """`GET /v1/fast-sets` (key scope `read` or `search`): the fast presets the service offers."""
+        return get_fast_sets(self)
+
+    def feedback(self, trace_id: str, events: Sequence[FeedbackEvent | Mapping[str, str | None]]) -> None:
+        """`POST /v1/feedback` (key scope `search`): label one of your own traces with 1 to 64 events, each a
+        `FeedbackEvent` or a mapping of `type`, `url` and `provider`. `url` is required for the `result.*` types.
+        The service answers 202. The service refuses a pinned run key (`403 pinned_key_dated_only`).
+
+        Only a 429 is retried. A 5xx raises `ServerError` at once, and a lost connection or a timeout raises
+        `TransportError` (as for every call): the labels may then be recorded or not, and sending them again can
+        record them twice."""
+        send_feedback(self, trace_id, events)
 
     def search(
         self,
@@ -297,6 +341,8 @@ class Client:
         view: str | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> SearchResult:
         """Search the web, or search as of a cutoff (`as_of`, `guard` or a pinned client).
 
@@ -304,6 +350,9 @@ class Client:
         call and is sent only when given; leave it out and the service applies its default. A service that does
         not accept the field yet refuses it. A dated answer that does not say it was served for
         this use is refused (`SnapshotGuardError`).
+
+        `rollout_handle` and `tool_id` make this a managed rollout's call; one without the other is a
+        ValueError. The service takes only the managed body then (see `Rollouts.create_managed`) and judges it.
         """
         if not isinstance(query, str) or not query.strip() or len(query.encode("utf-8")) > 4096:
             raise ValueError("query must be a non-empty string of at most 4096 bytes")
@@ -335,7 +384,7 @@ class Client:
             body["view"] = view
         if use is not None:
             body["use"] = _valid_use(use, effective)
-        reply = self._send("POST", SEARCH_PATH, body, guard=effective)
+        reply = self._send("POST", SEARCH_PATH, body, guard=effective, headers=tool_call_headers(rollout_handle, tool_id))
         return SearchResult.from_wire(reply.body, request_id=reply.request_id)
 
     def fetch(
@@ -348,11 +397,14 @@ class Client:
         rollout: Mapping[str, str] | None = None,
         use: str | None = None,
         guard: DatedGuard | None = None,
+        rollout_handle: str | None = None,
+        tool_id: str | None = None,
     ) -> FetchResult:
         """Read one to five pages, live or as of a cutoff.
 
         `use` is as for `search`: a dated read only, sent only when given, refused by a service that does
         not accept the field yet, and a dated answer that does not say it was served for this use is refused.
+        `rollout_handle` and `tool_id` are as for `search`.
         """
         if isinstance(pages, str) or not isinstance(pages, (list, tuple)):
             raise ValueError("pages is a list of 1 to 5 strings")
@@ -375,7 +427,7 @@ class Client:
             body["rollout"] = validate_rollout(rollout)
         if use is not None:
             body["use"] = _valid_use(use, effective)
-        reply = self._send("POST", FETCH_PATH, body, guard=effective)
+        reply = self._send("POST", FETCH_PATH, body, guard=effective, headers=tool_call_headers(rollout_handle, tool_id))
         return FetchResult.from_wire(reply.body, request_id=reply.request_id)
 
     # ------------------------------------------------------------------ guard selection
@@ -441,6 +493,10 @@ class Client:
         kind: str | None = None,
         success: int = 200,
         keep_message: frozenset[str] = frozenset(),
+        query: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+        ndjson: bool = False,
+        also_ok: frozenset[int] = frozenset(),
     ) -> Reply:
         """One call: the retry loop around the transport. The seam for routes this class does not wrap.
 
@@ -454,9 +510,23 @@ class Client:
         they spend nothing, so they take no limiter slot, no gate and no guard. `kind`, a `guard` or another
         method on one of them is a `ValueError`.
 
-        `success` is the one status that returns a reply: 200, or 201 on a mint (`POST /v1/run-keys`). Any other
-        2xx is an `UnexpectedResponse`. `keep_message` names service codes whose `message` the raised error keeps
-        in `.message`, redacted (see `JevlinError`).
+        The rollout routes (`/v1/rollouts`, `/v1/rollouts/outcome`, `/v1/rollouts/export`, `/v1/rollouts/summary`)
+        are recognised by path too: they spend nothing, so they take no limiter slot, no gate and no guard. `query`
+        (a mapping of text to text, URL-encoded here) is the only way to add a query. `headers` is allowed on every
+        route this method knows, and may hold `Jevlin-Rollout` and `Jevlin-Tool-Id` only; the service judges what a
+        route does with them. With `ndjson` the 200 body is newline-delimited JSON objects, returned as
+        `{"lines": [...]}`.
+
+        The trace, feedback, account, limits and fast-set routes (`/v1/traces`, `/v1/traces/{id}`, `/v1/feedback`,
+        `/v1/account`, `/v1/limits`, `/v1/fast-sets`) are recognised by path in the same way, with the same
+        refusals; of them only `GET /v1/traces` takes a `query`.
+
+        `success` is the one status that returns a reply: 200, 201 on a mint (`POST /v1/run-keys`) or on a managed
+        rollout create (`POST /v1/rollouts`), 202 on feedback (`POST /v1/feedback`, whose body is not read), or 204
+        on a managed delete (`DELETE /v1/rollouts`), whose body is empty. Any other 2xx is an `UnexpectedResponse`.
+        `keep_message` names service codes whose `message` the raised error keeps in `.message`, redacted (see
+        `JevlinError`). `also_ok` is empty, or `{200}` beside `success=201` on a managed create, whose exact retry is
+        answered 200.
 
         A search or fetch body with `as_of` and no `guard` gets `DatedGuard(body["as_of"])`. Other routes get no
         default guard (a guard covers only the two dated routes). A
@@ -466,8 +536,25 @@ class Client:
             # the default guard below matches the route exactly: "/v1/search?x=1" or "/v1/search/" would slip past
             raise ValueError("a path has no query, no fragment and no trailing slash")
         key_methods = key_route_methods(path)
+        rollout_methods = rollout_route_methods(path)
+        own_methods = trace_route_methods(path) or account_route_methods(path)
+        extra = check_extra_headers(headers)
+        if query is not None and rollout_methods is None and not (path == TRACES_PATH and method == "GET"):
+            raise ValueError("only a rollout route and the trace listing take a query")
+        if ndjson and (path != "/v1/rollouts/export" or method != "GET"):
+            raise ValueError("ndjson is for the rollout export only")
         bucket: str | None
-        if key_methods is not None:
+        if rollout_methods is not None:
+            if kind is not None:
+                raise ValueError("a rollout route takes no kind: it spends nothing")
+            if method not in rollout_methods:
+                raise ValueError("a rollout route takes only its own methods")
+            if method != "POST" and body is not None:
+                raise ValueError("a rollout GET or DELETE takes no body")
+            if guard is not None:
+                raise ValueError("a rollout route takes no guard")
+            bucket = None
+        elif key_methods is not None:
             if kind is not None:
                 raise ValueError("a run-key route takes no kind: it spends nothing")
             if method not in key_methods:
@@ -477,12 +564,30 @@ class Client:
             if guard is not None:
                 raise ValueError("a run-key route takes no guard")
             bucket = None
+        elif own_methods is not None:
+            if kind is not None:
+                raise ValueError("this route takes no kind: it spends nothing")
+            if method not in own_methods:
+                raise ValueError("this route takes only its own methods")
+            if method != "POST" and body is not None:
+                raise ValueError("a GET takes no body")
+            if guard is not None:
+                raise ValueError("this route takes no guard")
+            bucket = None
         else:
             bucket = kind if kind is not None else _BUCKET_BY_PATH.get(path)
             if bucket is None or bucket not in ("search", "read"):
                 raise ValueError("a call is a search or a read")
-        if success != 200 and not (success == 201 and method == "POST" and path == RUN_KEYS_PATH):
-            raise ValueError("success is 200, or 201 on a run-key mint")
+        if success != 200 and not (
+            (success == 201 and method == "POST" and path in (RUN_KEYS_PATH, "/v1/rollouts"))
+            or (success == 202 and method == "POST" and path == FEEDBACK_PATH)
+            or (success == 204 and method == "DELETE" and path == "/v1/rollouts")
+        ):
+            raise ValueError(
+                "success is 200, 201 on a run-key mint or a managed create, 202 on feedback, or 204 on a managed delete"
+            )
+        if also_ok and not (also_ok == frozenset({200}) and success == 201 and path == "/v1/rollouts"):
+            raise ValueError("also_ok is 200, beside 201, on a managed create")
         if not isinstance(keep_message, frozenset):
             raise ValueError("keep_message is a frozenset of codes")
         if guard is None and path in _BUCKET_BY_PATH and body is not None and "as_of" in body:
@@ -491,14 +596,22 @@ class Client:
             if not isinstance(as_of, str):
                 raise ValueError("as_of in a request body is an RFC 3339 string")
             guard = DatedGuard(as_of)
-        payload = None if body is None else json.dumps(body, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        # an outcome goes as UTF-8, so the 16 KiB the service counts on each document is what `put_outcome` measured
+        payload = (
+            None
+            if body is None
+            else json.dumps(body, separators=(",", ":"), allow_nan=False, ensure_ascii=path != OUTCOME_PATH).encode("utf-8")
+        )
         url = self._base_url + path
+        if query:
+            url += "?" + urllib.parse.urlencode(list(query.items()))
         policy = self._retry
         waited = 0.0
         sleeps = 0
         attempt = 0
         retried_5xx = False
         wait: float | None = None
+        shown = logged_path(path)
         while True:
             if wait is not None:
                 self._sleep(wait)
@@ -521,32 +634,40 @@ class Client:
                     resp = self.transport.request(
                         method,
                         url,
-                        headers=self._headers(payload is not None),
+                        headers={**self._headers(payload is not None), **extra},
                         body=payload,
                         timeout_s=self._timeout_s,
                     )
-                if resp.status is not None:
-                    parsed, own_key_echoed = self._parsed(resp.body, guard, resp.status, key_methods is not None)
+                if resp.status is not None and not (resp.status == success == 202):
+                    if ndjson and resp.status == success and not resp.error:
+                        parsed = self._parsed_lines(resp.body)
+                    else:
+                        parsed, own_key_echoed = self._parsed(resp.body, guard, resp.status, key_methods is not None)
             finally:
                 if gate is not None and bucket is not None:
                     gate.after(_record(bucket, attempt, resp, parsed, self._unechoed))
             if resp is None:  # not reached: the call above either returned or raised
                 raise TransportError(None)
             status = resp.status
-            log.debug("%s %s status=%s attempt=%d", method, path, status, attempt)
+            log.debug("%s %s status=%s attempt=%d", method, shown, status, attempt)
             if status is None:
                 raise TransportError(resp.error)
             if isinstance(status, bool) or not isinstance(status, int):
                 raise UnexpectedResponse("status is not an integer")
             rheaders = {k.lower(): v for k, v in resp.headers.items()}
             rid = _request_id(parsed, rheaders, self._unechoed)
+            if status == success == 202:
+                # accepted, whatever the body: raising here would invite a resend that records the labels twice
+                return Reply({}, rid, status, rheaders)
             if resp.error is not None:
                 # a response arrived but was not kept (over the body cap): its status is in the call record
                 detail = "response body too large" if resp.error == "body too large" else "response not read"
                 raise UnexpectedResponse(detail, status=status, request_id=rid)
             code = self._unechoed(clean_code(parsed.get("code"))) if parsed is not None and status >= 400 else None
             kept = parsed if code is not None and code in keep_message else None
-            if status == success:
+            if status == success or status in also_ok:
+                if parsed is None and success == 204:
+                    parsed = {}
                 if parsed is None:
                     raise UnexpectedResponse("response is not a JSON object", status=status, request_id=rid)
                 if guard is not None:
@@ -565,7 +686,7 @@ class Client:
                 self._check_ceiling(v, status, code, rid)
                 wait = max(v, step) if v is not None else step
                 self._check_total(waited, wait, v, status, code, rid)
-                log.debug("%s %s retry wait_s=%g", method, path, wait)
+                log.debug("%s %s retry wait_s=%g", method, shown, wait)
                 continue
             if 400 <= status < 500:
                 raise self._keep(RequestRefused(status=status, code=code, request_id=rid), kept)
@@ -577,7 +698,7 @@ class Client:
                 wait = max(v, policy.base_wait_s) if v is not None else step
                 self._check_total(waited, wait, v, status, code, rid)
                 retried_5xx = True
-                log.debug("%s %s retry wait_s=%g", method, path, wait)
+                log.debug("%s %s retry wait_s=%g", method, shown, wait)
                 continue
             raise UnexpectedResponse("unexpected status", status=status, request_id=rid)
 
@@ -650,6 +771,27 @@ class Client:
         found = _json_object(body)
         echoed = key_route and self._holds_own_key(found)
         return self._scrubbed(found, guard, status), echoed
+
+    def _parsed_lines(self, body: bytes) -> dict[str, object] | None:
+        """An NDJSON body as `{"lines": [object, ...]}`, each line scrubbed of the active key; None when a line is
+        not a JSON object (the caller then refuses the answer). When the last line is a `kind: "end"` object with an
+        `error` object, the service says a failure cut the page: the line before it, if it does not parse, is the
+        one that was cut, and is left out instead."""
+        rows = [row for row in body.split(b"\n") if row.strip()]
+        last = _json_object(rows[-1]) if rows else None
+        failed = last is not None and last.get("kind") == "end" and isinstance(last.get("error"), dict)
+        lines: list[object] = []
+        for n, raw in enumerate(rows):
+            obj = _json_object(raw)
+            if obj is None:
+                if failed and n == len(rows) - 2:
+                    continue
+                return None
+            scrubbed = self._scrubbed(obj, None, 200)
+            if scrubbed is None:
+                return None
+            lines.append(scrubbed)
+        return {"lines": lines}
 
     def _scrubbed(
         self, parsed: dict[str, object] | None, guard: DatedGuard | None, status: int | None
