@@ -31,6 +31,7 @@ Every parameter after the query is keyword-only, and each is sent only when you 
 | `use` | `"training"`, `"evaluation"` or `"serving"`, on a dated call only ([Dated search](dated-search.md#saved-copies-evidence-and-use)). |
 | `guard` | A `DatedGuard` ([Dated search](dated-search.md#which-providers-may-answer-datedguard)). |
 | `rollout` | A mapping of `question_id`, `rollout_id` and, if you like, `group_id`, each 1 to 128 characters of `[A-Za-z0-9._:-]`. `jevlin.rl.RolloutTag(...).to_wire()` builds one. |
+| `rollout_handle`, `tool_id` | A [managed rollout](rollouts.md#managed-rollouts)'s handle (`rh_` and 32 hex digits) and your id for this operation (1 to 128 characters of `[A-Za-z0-9._:-]`). Both or neither. |
 
 A `rollout` tag changes nothing about the search: the service keeps it with the call, so a training run's searches can be read back per rollout ([Rollouts](https://docs.jevlin.ai/api/rollouts)). The HTTP API takes more fields than these, such as filters and the merged view's window; this client sends only the ones above, and the [API reference](https://docs.jevlin.ai/api/search#request-fields) has the rest.
 
@@ -76,7 +77,7 @@ for page in read.pages:
 | `pages` | A list or tuple of 1 to 5 different strings, each a `source_id` (`s_` and 32 hex digits) or an `http` or `https` URL of printable ASCII, with a host, no spaces and no user info. |
 | `max_chars` | An `int` from 1,000 to 50,000: how many characters of each page to return. |
 | `offset` | An `int`, 0 or more: where in each page's text to start. Send a page's `next_offset` to read on. |
-| `as_of`, `use`, `guard`, `rollout` | As for `search`. A dated read is under [Dated reads](dated-search.md#dated-reads). |
+| `as_of`, `use`, `guard`, `rollout`, `rollout_handle`, `tool_id` | As for `search`. A dated read is under [Dated reads](dated-search.md#dated-reads). |
 
 A `FetchResult` has `request_id`, `as_of`, `usage`, `raw` and `use` as a search does, and `pages`, a tuple of `FetchedPage`:
 

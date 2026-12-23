@@ -3,7 +3,11 @@
 A rollout is one attempt at one question. Tag your searches and page reads with `rollout=` ([Search](search.md)),
 then attach the answer, the outcome and a reward afterwards, and read the whole record back. These calls spend
 nothing and take no limiter slot or gate. They need a key with the `search` scope (writes) or `read` scope (summary
-and export), and a project that keeps search content (`403 rollouts_require_retention` otherwise).
+and export).
+
+Writing an outcome, the summary, the export and creating a managed rollout need a project that keeps search content
+(`403 rollouts_require_retention` otherwise). `delete_outcomes` and `delete_managed` do not: what was stored can
+always be deleted.
 
 ## Outcomes
 
@@ -29,7 +33,8 @@ every field. `answer` and `outcome` are required (any JSON, `None` included, eac
 the project's traces (30 days at most), counted from the last write.
 
 `delete_outcomes` removes your own outcomes, named one way: `question_id` with `rollout_id`, `question_id` alone, or
-`group_id` alone. It returns `OutcomesDeleted.deleted`, the number removed. Any other combination is a `ValueError`.
+`group_id` alone. It returns `OutcomesDeleted.deleted`, the number removed by the last attempt: if the client retried, an earlier attempt may
+have removed more. Any other combination is a `ValueError`.
 
 ```python
 removed = client.rollouts.delete_outcomes(question_id="q-1", rollout_id="attempt-1")
@@ -50,7 +55,7 @@ per group and in total. The rows are the service's objects as sent. `limit` is 1
 whole seconds.
 
 `run_key="<run key id>"` selects the rollouts of that run key's group and adds `run`, the key's use of the usage
-ledger. It cannot go with `group_id` or `view="managed"`.
+ledger. It cannot go with `group_id` or `view="managed"`. `run["key"]` never holds the key's secret.
 
 ## Export
 
@@ -61,7 +66,7 @@ for line in page.lines:
 more = page.next_cursor
 ```
 
-`export` returns one page of the NDJSON export: `lines` are the `kind: "rollout"` lines as sent, `end` is the closing
+An export's `limit` is 1 to 100 (the service's default is 20). `export` returns one page of the NDJSON export: `lines` are the `kind: "rollout"` lines as sent, `end` is the closing
 line (its `error`, if present, means a failure cut the page short: resume from `next_cursor`), and `other_lines`
 holds any line of a kind this package does not know. Read `kind` on every line and on every step, and skip what you
 do not know. On a page whose end line has an `error`, the line the failure cut is left out.
@@ -138,4 +143,4 @@ one whose terms do not allow training for the account is `403 rollout_search_pro
 
 ## Async
 
-`AsyncClient.rollouts` has the same calls as coroutines, in the client's pool.
+`AsyncClient.rollouts` has the same calls as coroutines, with the same parameters, in the client's pool.

@@ -24,14 +24,17 @@ import types
 import typing
 import unittest
 import urllib.parse
+from collections.abc import Callable
 from typing import Any
 
 import jevlin.rl
 import jevlin.tools
-from jevlin import AsyncClient, Client, DatedGuard, FeedbackEvent, KeyBudget, KeySource, Limits, RetryPolicy, Secret, Traces
-from jevlin.aio import AsyncLimits, AsyncRunKeys, AsyncTraces
+from jevlin import AsyncClient, Client, DatedGuard, FeedbackEvent, KeyBudget, KeySource, Limits, RetryPolicy, Rollouts, Secret, Traces
+from jevlin.aio import AsyncLimits, AsyncRollouts, AsyncRunKeys, AsyncTraces
+from jevlin.rollouts import MAX_OUTCOME_BYTES
 from jevlin.run_keys import RunKeys
 from jevlin.transport import MAX_BODY_BYTES, MAX_EXPORT_BYTES
+from tests.fakes import FakeTransport, make_client
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -62,13 +65,14 @@ CLASSES: dict[str, type[object]] = {
 # the objects a client's properties return: a property's type is not among a class's annotations
 SUB_CLIENTS: dict[str, dict[type[object], type[object]]] = {
     "limits": {Client: Limits, AsyncClient: AsyncLimits},
+    "rollouts": {Client: Rollouts, AsyncClient: AsyncRollouts},
     "run_keys": {Client: RunKeys, AsyncClient: AsyncRunKeys},
     "traces": {Client: Traces, AsyncClient: AsyncTraces},
 }
 # a call to one of these on a name the check cannot place is a failure, not a skip
 METHOD_NAMES = frozenset(
     name
-    for cls in (*CLASSES.values(), RunKeys, AsyncRunKeys)
+    for cls in (*CLASSES.values(), RunKeys, AsyncRunKeys, Rollouts, AsyncRollouts)
     for name, member in vars(cls).items()
     if not name.startswith("_") and (callable(member) or isinstance(member, (staticmethod, classmethod)))
 ) - {"to_wire", "check_request", "check_response", "before", "after", "slot", "step", "reveal", "rules"}
@@ -371,6 +375,39 @@ class ReadmeNumbersTests(unittest.TestCase):
         self.assertIn("Python 3.11 or later", README)
 
 
+class GuideSizeTests(unittest.TestCase):
+    """The sizes the rollouts and account guides state are the ones the client applies."""
+
+    def stated(self, guide: str, pattern: str) -> int:
+        m = re.search(pattern, (ROOT / "docs" / guide).read_text(encoding="utf-8"))
+        assert m is not None, (guide, pattern)
+        return int(m.group(1))
+
+    def assert_bound(self, high: int, call: Callable[[int], object]) -> None:
+        """`call(high)` gets as far as sending, `call(high + 1)` is refused."""
+        with self.assertRaises(AssertionError):  # the fake transport has no answer: the call was sent
+            call(high)
+        with self.assertRaises(ValueError):
+            call(high + 1)
+
+    def test_the_stated_sizes(self) -> None:
+        client = make_client(FakeTransport())
+        self.assertEqual(self.stated("rollouts.md", r"each at most (\d+) KiB") * 1024, MAX_OUTCOME_BYTES)
+        managed: dict[str, Any] = {"question_id": "q", "rollout_id": "r", "arm": "a", "as_of": "2026-01-01T00:00:00Z"}
+        cases: tuple[tuple[str, str, Callable[[int], object]], ...] = (
+            ("rollouts.md", r"`limit` is 1 to (\d+)\. Pass", lambda n: client.rollouts.summary(limit=n)),
+            ("rollouts.md", r"An export's `limit` is 1 to (\d+)", lambda n: client.rollouts.export(limit=n)),
+            ("rollouts.md", r"at most (\d+) searches and", lambda n: client.rollouts.create_managed(**managed, max_searches=n, max_reads=0)),
+            ("rollouts.md", r"searches and (\d+) page reads", lambda n: client.rollouts.create_managed(**managed, max_searches=0, max_reads=n)),
+            ("account.md", r"`limit` is 1 to (\d+),", lambda n: client.traces.list(limit=n)),
+            ("account.md", r"with 1 to (\d+) events", lambda n: client.feedback("t", [{"type": "judge.agree"}] * n)),
+            ("account.md", r"A `trace_id` is 1 to (\d+) of", lambda n: client.traces.get("a" * n)),
+        )
+        for guide, pattern, call in cases:
+            with self.subTest(guide, pattern=pattern):
+                self.assert_bound(self.stated(guide, pattern), call)
+
+
 def with_block_changed(text: str, right: str, wrong: str) -> str:
     """`text` with the first `right` in its first ```python block that holds it replaced by `wrong`."""
     for m in _BLOCK.finditer(text):
@@ -436,6 +473,11 @@ class DocBlockTests(unittest.TestCase):
             "Traces.get",
             "Limits.get",
             "Limits.set",
+            "Rollouts.put_outcome",
+            "Rollouts.delete_outcomes",
+            "Rollouts.summary",
+            "Rollouts.export",
+            "Rollouts.create_managed",
         ):
             with self.subTest(checked=label):
                 self.assertIn(label, checked)
@@ -472,6 +514,11 @@ class DocBlockTests(unittest.TestCase):
             "TracePage.traces",
             "TraceSummary.trace_id",
             "Trace.response",
+            "OutcomeStored.stored",
+            "OutcomeStored.expires_at",
+            "RolloutSummary.totals",
+            "RolloutExportPage.lines",
+            "ManagedRollout.search_provider",
         ):
             with self.subTest(read=label):
                 self.assertIn(label, read)
@@ -495,6 +542,9 @@ class DocBlockTests(unittest.TestCase):
             ("search.md", "max_chars=4000", "max_char=4000", "Client.fetch"),
             ("account.md", "limit=20", "limits=20", "Traces.list"),
             ("account.md", "daily_micros=", "day_micros=", "Limits.set"),
+            ("rollouts.md", "limit=100)", "limits=100)", "Rollouts.summary"),
+            ("rollouts.md", "reward=0.0,", "rewards=0.0,", "Rollouts.put_outcome"),
+            ("rollouts.md", 'tool_id="s1",', 'tool="s1",', "Client.search"),
             ("run-keys.md", "secret_file=", "secret_path=", "RunKeys.mint"),
             ("run-keys.md", 'KeySource.from_file("run-7.key")', 'KeySource.from_file("run-7.key", "x")', "KeySource.from_file"),
             ("run-keys.md", 'group_id="step-412")', 'group="step-412")', "RolloutTag"),

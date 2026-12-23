@@ -30,7 +30,8 @@ state = client.limits.set(daily_micros=5_000_000)
 
 The caps are your project's own, in micro-dollars, on calendar windows in UTC. `get` needs the scope `read` and `set`
 the scope `limits`. `set` sends only the windows you name: a window left out stays as it is, and `0` clears that
-window's cap. It needs at least one window. A new cap takes effect within seconds, not at once.
+window's cap. It needs at least one window. A new cap takes effect within seconds, not at once. A `ServerError` with
+the code `reload_failed` (502) means the caps were saved and are not yet in force.
 
 ## Fast presets
 
