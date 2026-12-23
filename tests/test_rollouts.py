@@ -504,12 +504,12 @@ class ManagedCallTests(unittest.TestCase):
     def test_a_handle_and_a_tool_id_go_together_and_are_well_formed(self) -> None:
         t = FakeTransport()
         client = make_client(t)
-        kw: dict[str, Any]
-        for kw in (
+        cases: tuple[dict[str, Any], ...] = (
             {"rollout_handle": HANDLE}, {"tool_id": "s1"}, {"rollout_handle": HANDLE, "tool_id": "has space"},
             {"rollout_handle": HANDLE, "tool_id": "x" * 129}, {"rollout_handle": HANDLE, "tool_id": ""},
             {"rollout_handle": "rh_abc", "tool_id": "s1"},
-        ):  # fmt: skip
+        )  # fmt: skip
+        for kw in cases:
             with self.subTest(kw=kw, call="search"), self.assertRaises(ValueError):
                 client.search("q", **kw)
             with self.subTest(kw=kw, call="fetch"), self.assertRaises(ValueError):
@@ -552,7 +552,7 @@ class ResultTests(unittest.TestCase):
             got.state = "closed"  # type: ignore[misc]
         for cls in (OutcomeStored, OutcomesDeleted, RolloutSummary, RolloutExportPage):
             with self.subTest(cls.__name__):
-                self.assertTrue(cls.__dataclass_params__.frozen)  # type: ignore[attr-defined]
+                self.assertTrue(getattr(cls, "__dataclass_params__").frozen)
 
     def test_a_summarys_parts_and_a_deletes_selector(self) -> None:
         wire = {**SUMMARY, "groups": [{"question_id": "q1", "group_id": "g1"}], "coverage": {"searches_retained": 1}}
