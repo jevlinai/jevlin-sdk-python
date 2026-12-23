@@ -442,7 +442,7 @@ class Rollouts:
                 status=reply.status,
                 request_id=reply.request_id,
             )
-        if isinstance(page.end.get("error"), Mapping) and not page.lines:
+        if page.end.get("error") is not None and not page.lines:
             # its next_cursor is the one it was asked with: empty on a first page, as on the last
             raise UnexpectedResponse(
                 "the export page failed before a whole rollout: ask again from the same cursor with a smaller limit",

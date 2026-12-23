@@ -99,11 +99,11 @@ rollout = client.rollouts.create_managed(
     max_searches=3,
     max_reads=2,
 )
-provider = rollout.search_provider or "keenable"  # the answer names the provider the rollout is bound to
+assert rollout.search_provider is not None  # the answer always names the provider the rollout is bound to
 result = client.search(
     "an invented query",
     as_of=rollout.as_of,
-    providers=[provider],
+    providers=[rollout.search_provider],
     tier="balanced",
     max_results=10,
     rollout={"question_id": rollout.question_id, "rollout_id": rollout.rollout_id},

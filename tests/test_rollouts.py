@@ -318,6 +318,10 @@ class ReadTests(unittest.TestCase):
             self.assertEqual((cm.exception.status, cm.exception.request_id), (200, "req-9"))
             self.assertIn("failed before a whole rollout", str(cm.exception))
             self.assertEqual(len(t.calls), 1)
+        # an error of another shape is a failure too
+        t = FakeTransport(ndjson({**END, "rollouts": 0, "next_cursor": "", "error": "synthetic"}))
+        with self.assertRaises(UnexpectedResponse):
+            make_client(t).rollouts.export()
         # a page with nothing to export and no failure is the last page
         t = FakeTransport(ndjson({**END, "rollouts": 0, "next_cursor": ""}))
         self.assertEqual((make_client(t).rollouts.export().lines, t.calls != []), ((), True))
