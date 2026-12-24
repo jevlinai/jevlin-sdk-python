@@ -18,6 +18,8 @@ The Python package adds what training and evaluation need: dated search, which r
 pip install jevlin
 ```
 
+If you already have it, `pip install --upgrade jevlin` gets the newest version. Without `--upgrade`, pip keeps the one you have, and the package does not tell you about a new one. [CHANGELOG.md](https://github.com/jevlinai/jevlin-sdk-python/blob/main/CHANGELOG.md) says what each version changed. If you use dated search, stay current: releases have made its cutoff check stricter.
+
 On macOS, a Python from the python.org installer needs its "Install Certificates" step run once; [Getting started](https://github.com/jevlinai/jevlin-sdk-python/blob/main/docs/getting-started.md#install) says why.
 
 ## How do I run a first search?
