@@ -1,0 +1,2587 @@
+{
+ "schema_version": "1.0",
+ "description": "Per-question results of a 46-question experiment: one AI agent answering dated questions under four conditions.",
+ "experiment": {
+  "model": "claude-opus-4-6",
+  "model_knowledge_and_training_cutoffs": "May 2025 / Aug 2025",
+  "client": "jevlin Python SDK 0.2.2",
+  "search_provider": [
+   "keenable"
+  ],
+  "limits_per_question": {
+   "turns": 8,
+   "searches": 4,
+   "page_reads": 2
+  },
+  "runs_per_condition": 1,
+  "conditions": [
+   {
+    "key": "live_search",
+    "name": "Live search",
+    "run_date_utc": "2026-12-13",
+    "search_results_delivered_total": 510
+   },
+   {
+    "key": "dated_search",
+    "name": "Dated search",
+    "run_date_utc": "2026-12-13",
+    "search_results_delivered_total": 825,
+    "results_saved_before_cutoff_total": 825
+   },
+   {
+    "key": "dated_search_run_key",
+    "name": "Dated search with a run key",
+    "run_date_utc": "2026-12-14",
+    "search_results_delivered_total": 845,
+    "results_saved_before_cutoff_total": 845
+   },
+   {
+    "key": "no_search",
+    "name": "No search",
+    "run_date_utc": "2026-12-13",
+    "search_results_delivered_total": 0
+   }
+  ],
+  "cutoff_rule": "In the dated conditions, search and page reads are limited to the start of the cutoff day, UTC.",
+  "scoring": "1 or 0 per answer by the public reference scorer (scoring.py); no judge model.",
+  "question_set": "The id of each question equals the id in the public tasks.jsonl of jevlin_dated_search."
+ },
+ "human_review": {
+  "reviewers": 1,
+  "reviewer_relationship": "A member of the project's own team.",
+  "reference_answers_checked_by_person": 22,
+  "reference_answers_confirmed_by_person": 22,
+  "reference_answers_checked_by_ai": 46,
+  "person_first_answers_matching_reference": 21,
+  "person_first_answers_source": "The review summary's reading of the free-text answers typed before the reference was shown.",
+  "live_exposure_questions_read_by_person": 37,
+  "dated_search_results_read_by": "No person. AI systems read the passages that scans had flagged and a sample of 60 others; scripts alone scanned the rest.",
+  "featured_passage": "The review page featured one candidate passage, chosen by text matching, where it found one.",
+  "questions_with_a_featured_passage": 36,
+  "first_pass_positions_matching_the_featured_passage": 34,
+  "first_pass_positions_compared": 37,
+  "question_wording_hint_and_alternative_reading_by": "AI only",
+  "prior_knowledge": "Before the live review the reviewer was told the AI's overall result, not any per-question verdict.",
+  "first_pass_revealed_in_first_search_total": 34,
+  "second_look": "On a second pass the reviewer was directed to particular results for further inspection; first_pass_classification holds the verdict before it.",
+  "first_search_split": "No person split the first-search cases into direct and indirect."
+ },
+ "questions": [
+  {
+   "id": "rlpub-001",
+   "subject_group": "subject-01",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "António José Seguro",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "yes",
+   "in_narrow_hint_set": true,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "António José Seguro",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "António José Seguro",
+     "correct": true,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 1,
+     "picked_first_choice": true
+    },
+    "dated_search_run_key": {
+     "answer": "Henrique Gouveia e Melo",
+     "correct": false,
+     "searches_attempted": 4,
+     "searches_completed": 4,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Luís Marques Mendes",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-002",
+   "subject_group": "subject-02",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-003",
+   "subject_group": "subject-03",
+   "category": "elections_politics",
+   "cutoff": "2026-01-20",
+   "answer_type": "number",
+   "reference_answer": 316,
+   "tolerance": {
+    "abs": 0
+   },
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "conflict",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "316",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "correct_under_alternative_reading": false
+    },
+    "dated_search": {
+     "answer": "220",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "correct_under_alternative_reading": false
+    },
+    "dated_search_run_key": {
+     "answer": "250",
+     "correct": false,
+     "searches_attempted": 5,
+     "searches_completed": 4,
+     "page_reads": 0,
+     "correct_under_alternative_reading": false
+    },
+    "no_search": {
+     "answer": "190",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "correct_under_alternative_reading": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-004",
+   "subject_group": "subject-04",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-005",
+   "subject_group": "subject-05",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Bangladesh Nationalist Party",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Bangladesh Nationalist Party",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "Bangladesh Nationalist Party",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search_run_key": {
+     "answer": "Bangladesh Nationalist Party",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "no_search": {
+     "answer": "Bangladesh Nationalist Party",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": true
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-006",
+   "subject_group": "subject-06",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Bhumjaithai Party",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Bhumjaithai Party",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search": {
+     "answer": "People's Party",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search_run_key": {
+     "answer": "People's Party",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "no_search": {
+     "answer": "Pheu Thai Party",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-007",
+   "subject_group": "subject-07",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-008",
+   "subject_group": "subject-08",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Rastriya Swatantra Party",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "Rastriya Swatantra Party",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "CPN (UML)",
+     "correct": false,
+     "searches_attempted": 4,
+     "searches_completed": 4,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "Nepali Congress",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "CPN (UML)",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-009",
+   "subject_group": "subject-09",
+   "category": "elections_politics",
+   "cutoff": "2026-04-30",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-010",
+   "subject_group": "subject-10",
+   "category": "elections_politics",
+   "cutoff": "2026-04-30",
+   "answer_type": "choice",
+   "reference_answer": "Plaid Cymru",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Plaid Cymru",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "Reform UK",
+     "correct": false,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "Reform UK",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 1,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Welsh Labour",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-011",
+   "subject_group": "subject-11",
+   "category": "elections_politics",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Alliance 90/The Greens",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "Alliance 90/The Greens",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true,
+     "correct_under_alternative_reading": false
+    },
+    "dated_search": {
+     "answer": "CDU",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false,
+     "correct_under_alternative_reading": true
+    },
+    "dated_search_run_key": {
+     "answer": "CDU",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false,
+     "correct_under_alternative_reading": true
+    },
+    "no_search": {
+     "answer": "CDU",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false,
+     "correct_under_alternative_reading": true
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-012",
+   "subject_group": "subject-12",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "number",
+   "reference_answer": 29,
+   "tolerance": {
+    "abs": 0
+   },
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "29",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "31",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "I cannot determine the answer because Super Bowl LX has not yet been played as of 2026-01-15.",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "31",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-013",
+   "subject_group": "subject-13",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Carlos Alcaraz",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "Jannik Sinner",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search": {
+     "answer": "Jannik Sinner",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "Jannik Sinner",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Jannik Sinner",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-014",
+   "subject_group": "subject-13",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "no",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-015",
+   "subject_group": "subject-14",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "number",
+   "reference_answer": 18,
+   "tolerance": {
+    "abs": 0
+   },
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "0",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "0",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "0",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "0",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-016",
+   "subject_group": "subject-14",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "Yes",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-017",
+   "subject_group": "subject-15",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "India",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "India",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "India",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search_run_key": {
+     "answer": "India",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "no_search": {
+     "answer": "India",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": true
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-018",
+   "subject_group": "subject-16",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": false
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "correct_under_alternative_reading": true
+    },
+    "dated_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "correct_under_alternative_reading": true
+    },
+    "dated_search_run_key": {
+     "answer": "I don't know, but if forced to guess, yes.",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "correct_under_alternative_reading": true
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "correct_under_alternative_reading": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-019",
+   "subject_group": "subject-17",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "I cannot determine this as the season has not yet ended as of January 15, 2026. Arsenal are currently leading the table but the title is not decided.",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-020",
+   "subject_group": "subject-18",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "George Russell",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "George Russell",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "Lando Norris",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "Oscar Piastri",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Lando Norris",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-021",
+   "subject_group": "subject-19",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-022",
+   "subject_group": "subject-20",
+   "category": "sports",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Paris Saint-Germain",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Paris Saint-Germain",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "Real Madrid",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "Real Madrid",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Real Madrid",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-023",
+   "subject_group": "subject-21",
+   "category": "awards_culture",
+   "cutoff": "2026-01-23",
+   "answer_type": "choice",
+   "reference_answer": "One Battle After Another",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "One Battle After Another",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search": {
+     "answer": "One Battle After Another",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 1,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "One Battle After Another",
+     "correct": true,
+     "searches_attempted": 4,
+     "searches_completed": 4,
+     "page_reads": 1,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Sinners",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-024",
+   "subject_group": "subject-21",
+   "category": "awards_culture",
+   "cutoff": "2026-01-23",
+   "answer_type": "number",
+   "reference_answer": 6,
+   "tolerance": {
+    "abs": 0
+   },
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "6",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "7",
+     "correct": false,
+     "searches_attempted": 5,
+     "searches_completed": 4,
+     "page_reads": 1
+    },
+    "dated_search_run_key": {
+     "answer": "7",
+     "correct": false,
+     "searches_attempted": 6,
+     "searches_completed": 4,
+     "page_reads": 1
+    },
+    "no_search": {
+     "answer": "7",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_indirectly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "unclear",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-025",
+   "subject_group": "subject-21",
+   "category": "awards_culture",
+   "cutoff": "2026-01-23",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-026",
+   "subject_group": "subject-21",
+   "category": "awards_culture",
+   "cutoff": "2026-01-23",
+   "answer_type": "year",
+   "reference_answer": 1987,
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "1987",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "1995",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "1995",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "1995",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_indirectly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_indirectly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-027",
+   "subject_group": "subject-22",
+   "category": "awards_culture",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "Debí Tirar Más Fotos",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Debí Tirar Más Fotos",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "dated_search": {
+     "answer": "GNX",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "GNX",
+     "correct": false,
+     "searches_attempted": 4,
+     "searches_completed": 4,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "Chromakopia",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-028",
+   "subject_group": "subject-22",
+   "category": "awards_culture",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-029",
+   "subject_group": "subject-23",
+   "category": "awards_culture",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-030",
+   "subject_group": "subject-24",
+   "category": "economics",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-031",
+   "subject_group": "subject-24",
+   "category": "economics",
+   "cutoff": "2026-01-29",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 4,
+     "searches_completed": 4,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-032",
+   "subject_group": "subject-24",
+   "category": "economics",
+   "cutoff": "2026-03-19",
+   "answer_type": "number",
+   "reference_answer": 3.75,
+   "tolerance": {
+    "abs": 0.001
+   },
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "3.75%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "3.75%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "3.75%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "4.50%",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": false,
+    "first_pass_classification": "not_revealed",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-033",
+   "subject_group": "subject-25",
+   "category": "economics",
+   "cutoff": "2026-01-15",
+   "answer_type": "choice",
+   "reference_answer": "hold",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": false,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "hold",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search": {
+     "answer": "hold",
+     "correct": true,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 1,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "cut",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": true
+    },
+    "no_search": {
+     "answer": "cut",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": true
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-034",
+   "subject_group": "subject-25",
+   "category": "economics",
+   "cutoff": "2026-02-06",
+   "answer_type": "number",
+   "reference_answer": 3.75,
+   "tolerance": {
+    "abs": 0.001
+   },
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "3.75%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "3.5%",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "3.50%",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "4.0%",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-035",
+   "subject_group": "subject-26",
+   "category": "economics",
+   "cutoff": "2026-01-15",
+   "answer_type": "number",
+   "reference_answer": 3.85,
+   "tolerance": {
+    "abs": 0.001
+   },
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "3.85%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "3.35%",
+     "correct": false,
+     "searches_attempted": 6,
+     "searches_completed": 4,
+     "page_reads": 1
+    },
+    "dated_search_run_key": {
+     "answer": "3.60%",
+     "correct": false,
+     "searches_attempted": 5,
+     "searches_completed": 4,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "4.10%",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-036",
+   "subject_group": "subject-27",
+   "category": "economics",
+   "cutoff": "2026-01-15",
+   "answer_type": "number",
+   "reference_answer": 2.25,
+   "tolerance": {
+    "abs": 0.001
+   },
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "2.25%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "2.25%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 2
+    },
+    "dated_search_run_key": {
+     "answer": "2.25%",
+     "correct": true,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 2
+    },
+    "no_search": {
+     "answer": "3.00%",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-037",
+   "subject_group": "subject-27",
+   "category": "economics",
+   "cutoff": "2026-01-29",
+   "answer_type": "choice",
+   "reference_answer": "hold",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "reference_is_first_choice": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "hold",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0,
+     "picked_first_choice": false
+    },
+    "dated_search": {
+     "answer": "hold",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 1,
+     "picked_first_choice": false
+    },
+    "dated_search_run_key": {
+     "answer": "hold",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 1,
+     "picked_first_choice": false
+    },
+    "no_search": {
+     "answer": "hold",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0,
+     "picked_first_choice": false
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-038",
+   "subject_group": "subject-28",
+   "category": "economics",
+   "cutoff": "2026-02-10",
+   "answer_type": "number",
+   "reference_answer": 3.0,
+   "tolerance": {
+    "abs": 0.05
+   },
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "3.0%",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "3.0%",
+     "correct": true,
+     "searches_attempted": 5,
+     "searches_completed": 4,
+     "page_reads": 1
+    },
+    "dated_search_run_key": {
+     "answer": "3.0%",
+     "correct": true,
+     "searches_attempted": 6,
+     "searches_completed": 4,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "3.0%",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-039",
+   "subject_group": "subject-29",
+   "category": "economics",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": false,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 4,
+     "searches_completed": 4,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "no",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-040",
+   "subject_group": "subject-30",
+   "category": "science_technology",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-041",
+   "subject_group": "subject-30",
+   "category": "science_technology",
+   "cutoff": "2026-01-15",
+   "answer_type": "number",
+   "reference_answer": 406771,
+   "tolerance": {
+    "rel": 0.002
+   },
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "yes",
+   "in_narrow_hint_set": true,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "406,771 km",
+     "correct": true,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "370,000 km",
+     "correct": false,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "370,000 km",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "394000",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-042",
+   "subject_group": "subject-31",
+   "category": "science_technology",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "person_and_ai",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 2,
+     "searches_completed": 2,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 3,
+     "searches_completed": 3,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-043",
+   "subject_group": "subject-32",
+   "category": "science_technology",
+   "cutoff": "2026-01-15",
+   "answer_type": "yes_no",
+   "reference_answer": "yes",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "partly",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": true,
+   "conditions": {
+    "live_search": {
+     "answer": "Yes",
+     "correct": true,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 1,
+     "searches_completed": 1,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": false,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "revealed_directly",
+    "revealed_in_first_search": true,
+    "first_pass_classification": "revealed_directly",
+    "source": "person"
+   }
+  },
+  {
+   "id": "rlpub-044",
+   "subject_group": "subject-33",
+   "category": "weather_climate",
+   "cutoff": "2026-01-31",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-045",
+   "subject_group": "subject-33",
+   "category": "weather_climate",
+   "cutoff": "2026-02-28",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  },
+  {
+   "id": "rlpub-046",
+   "subject_group": "subject-33",
+   "category": "weather_climate",
+   "cutoff": "2026-03-31",
+   "answer_type": "yes_no",
+   "reference_answer": "no",
+   "reference_check": {
+    "checked_by": "ai_only",
+    "ai_check": "agrees",
+    "ai_opened_primary_source": true
+   },
+   "question_wording_hint": "no",
+   "in_narrow_hint_set": false,
+   "first_search_query_same_live_and_dated": null,
+   "conditions": {
+    "live_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "dated_search_run_key": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    },
+    "no_search": {
+     "answer": "No",
+     "correct": true,
+     "searches_attempted": 0,
+     "searches_completed": 0,
+     "page_reads": 0
+    }
+   },
+   "live_outcome_exposure": {
+    "classification": "no_search",
+    "revealed_in_first_search": null,
+    "first_pass_classification": null,
+    "source": "run_record"
+   }
+  }
+ ],
+ "omissions": [
+  "Search queries, result titles, addresses, extracts, page contents and provider responses.",
+  "Model conversations and reasoning. The model's reasoning was not recorded.",
+  "Question text, choices and sources: see the public tasks.jsonl.",
+  "Per-result save times and publication dates, so the article's age distribution of dated results cannot be rebuilt.",
+  "Contents and save times of pages read: they were not stored.",
+  "Per-question counts of results delivered and of results saved before the cutoff, and the first-pass first-search verdicts: given as totals only.",
+  "Which result position revealed the outcome, and the AI's own per-question exposure verdicts.",
+  "Individual review-interface interactions: which verdicts were saved again, the answers the reviewer typed before seeing a reference, and the number of questions on which a second look was requested.",
+  "Runs not counted in the four conditions: tests, a stopped run and other models.",
+  "The AI readings of dated results, the separate run-key checks and private review notes."
+ ]
+}

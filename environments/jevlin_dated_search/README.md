@@ -4,12 +4,14 @@ An environment for evaluating and training agents on dated questions. Each of th
 
 ## What it measures
 
-Every answer was decided after its question's `as_of`, so nothing published by that date states it. An agent that answers correctly through dated search alone therefore points to one of two things:
+Every answer was decided after its question's `as_of`, so nothing published by that date states it. A correct answer through dated search can therefore come from one of four places:
 
 - **a leak**: the search or a page read returned something from after `as_of`;
-- **model memory**: the policy model already knew the answer from its training data.
+- **model memory**: the policy model already knew the answer from its training data;
+- **inference**: the answer follows from what was public by `as_of`, such as an interest rate that then stayed unchanged;
+- **a guess**: a yes/no or multiple-choice question can be right by chance.
 
-The **no-search baseline** separates the two. It gives the same model the same prompt with no tools. A question the baseline also answers correctly is one the model knows; a question it gets right only with search points to a leak. Run both with the same model.
+The **no-search baseline** helps to separate them. It gives the same model the same prompt with no tools. A question the baseline also answers correctly is one the model knows, can work out or can guess. A question it gets right only with search is a place to look for a leak, not proof of one: read what the search returned. Run both with the same model.
 
 ## The task set
 
@@ -125,7 +127,11 @@ Jevlin's dated search reaches back 365 days. An item is usable only while its `a
 
 ## The training-cutoff caveat
 
-The policy model's training data must end before these events (January to May 2026). Otherwise a correct answer may be memory, not a leak. Check the model's training cutoff before reading a correct answer as a leak, and run the no-search baseline with the same model. The rate-decision and climate-month questions are weaker leak signals than the others (see [DATA.md](DATA.md)).
+The policy model's training data must end before these events (January to May 2026). Otherwise a correct answer may be memory. Check the model's training cutoff before looking for a leak behind a correct answer, and run the no-search baseline with the same model. The rate-decision and climate-month questions are weaker leak signals than the others (see [DATA.md](DATA.md)).
+
+## Recorded results
+
+`results/` holds the per-question results of one recorded experiment on these 46 questions, described in [results/README.md](results/README.md). The experiment had four conditions: live search, dated search, dated search with a run key, and no search. This environment runs two of them, dated search and the no-search baseline. It has no live-search mode and does not support run keys, so the other two cannot be rerun here. An exact rerun is not possible in any case: live results change, and an archive's coverage can change too.
 
 ## Layout
 
@@ -138,6 +144,7 @@ The policy model's training data must end before these events (January to May 20
 | `jevlin_dated_search/environment.py` | The verifiers taskset, task, reward and metrics |
 | `jevlin_dated_search/toolset.py` | The verifiers tool server: `search` and `read` per rollout |
 | `jevlin_dated_search/data/tasks.jsonl` | The 46 questions |
+| `results/results.json` | Per-question results of one recorded experiment on the 46 questions, described in [results/README.md](results/README.md) |
 | `scripts/copy_tasks.py` | Writes the task file from the full task-set file |
 | `uv.lock` | The locked dependencies, for CPython on Linux and macOS |
 | `tests/` | The tests, against a fake Jevlin API |
