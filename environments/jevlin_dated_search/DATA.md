@@ -62,7 +62,7 @@ After that, a search at the item's cutoff can no longer be served. **Refresh the
 
 ## Caveats
 
-- **The training cutoff.** The policy model's training data must end before these events (January to May 2026). Otherwise the model may simply know the answers, and a correct answer shows memory, not a leak through search. Check the model's cutoff before you read a correct answer as a leak. The no-search baseline, run with the same model, measures what it already knows.
+- **The training cutoff.** The policy model's training data must end before these events (January to May 2026). Otherwise the model may already know some answers, and a correct answer may reflect memory rather than what search returned. Check the model's cutoff before you look for a leak behind a correct answer. The no-search baseline shows what the model can answer without retrieval, including through prior knowledge, inference or guessing. Run it with the same model.
 - **Weaker signals.** Some answers could be partly anticipated even though they could not be known:
   - the rate decisions (`rlpub-030` to `037`), which markets can price in;
   - the climate-month items (`rlpub-044` to `046`), which follow the ENSO state.
