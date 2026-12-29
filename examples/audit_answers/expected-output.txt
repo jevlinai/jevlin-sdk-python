@@ -1,0 +1,22 @@
+Attempts                      original  clarified
+could not be read              0 of 12    0 of 12
+Of those that could be read
+outcome right                 12 of 12   12 of 12
+with an unsupported credit     8 of 12    1 of 12
+missing a credit               0 of 12    2 of 12
+exactly the right credits      4 of 12    9 of 12
+right name, wrong citation     0 of 12    1 of 12
+
+Answers with an unsupported credit, by kind of evidence
+nobody is credited              3 of 3     1 of 3
+somebody is credited            5 of 9     0 of 9
+
+clarified against original, question by question
+compared on 4 of 4 questions
+answers with an unsupported credit: fewer on 4, same on 0, more on 0
+answers missing a credit:           fewer on 0, same on 3, more on 1
+
+Before you train (an unreadable answer earns 0)
+original: attempts earn different rewards on 3 of 4 questions
+clarified: attempts earn different rewards on 3 of 4 questions
+word rule, no model: exactly right on 3 of 4 questions

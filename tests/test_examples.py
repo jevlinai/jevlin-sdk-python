@@ -1,11 +1,15 @@
 """The framework examples: each compiles, pins its framework, takes no model-set cutoff, and the veRL tool config
-is the tool layer's own schemas. Standard library only: no framework is imported and nothing runs an example."""
+is the tool layer's own schemas. Standard library only: no framework is imported, and only the offline scorer in
+`audit_answers` is run."""
 import ast
 import importlib.util
 import json
+import os
 import pathlib
 import py_compile
 import re
+import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -16,7 +20,9 @@ from tests.test_check_dist import check_dist, run, write_dist
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
-SOURCES = sorted(p for p in EXAMPLES.rglob("*.py"))
+AUDIT = EXAMPLES / "audit_answers"  # not a framework example: it has tests of its own, run below
+AUDIT_FILES = {"README.md", "attempts.jsonl", "audit.py", "expected-output.txt", "items.json", "record_with_jevlin.py", "test_example.py"}
+SOURCES = sorted(p for p in EXAMPLES.rglob("*.py") if AUDIT not in p.parents)
 PINNED = {
     "openai_tools.py": "openai",
     "mcp_server.py": "mcp",
@@ -131,6 +137,28 @@ def load_generator() -> Any:
 
 def read(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8").replace("\r\n", "\n")  # a Windows checkout may convert line endings
+
+
+class AuditAnswersTests(unittest.TestCase):
+    """`examples/audit_answers`: a scorer that runs offline, and one file that uses this client."""
+
+    def python(self, *args: str) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", PYTHONIOENCODING="utf-8")
+        return subprocess.run([sys.executable, "-B", *args], cwd=AUDIT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+
+    def test_its_own_tests_pass_with_this_client(self) -> None:
+        done = self.python("-m", "unittest")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertRegex(done.stderr, r"Ran [1-9]\d* tests")
+        self.assertNotIn("skipped", done.stderr)  # its Jevlin tests skip only when the client is missing
+
+    def test_the_scorer_needs_no_package_and_prints_the_report_it_promises(self) -> None:
+        done = self.python("-I", "-S", "audit.py")  # no installed package, no PYTHONPATH: the standard library alone
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(done.stdout, read(AUDIT / "expected-output.txt"))
+
+    def test_the_folder_holds_only_the_known_files(self) -> None:
+        self.assertEqual({p.name for p in AUDIT.iterdir() if p.name != "__pycache__"}, AUDIT_FILES)
 
 
 class ExampleTests(unittest.TestCase):

@@ -1,13 +1,17 @@
 # Examples
 
-Short files that give an agent or RL framework dated web search as a tool, on top of `jevlin.tools` (`ToolSet` and `AsyncToolSet`, in jevlin 0.2.0 or later). They are not part of the installed package, and the tests check their structure only (see `tests/test_examples.py`). `mcp_server.py` has been run once by hand against the live service, with an MCP client calling both tools (2026-12-23). The OpenAI, TRL and veRL examples have not been run against a live API or a live trainer. Each file starts with an inline script header (PEP 723) that pins its framework, so `uv run examples/openai_tools.py` can resolve it; read the file before you run it.
+Short files that give an agent or RL framework dated web search as a tool, on top of `jevlin.tools` (`ToolSet` and `AsyncToolSet`, in jevlin 0.2.0 or later). They are not part of the installed package, and the tests check the structure of the framework examples only (see `tests/test_examples.py`). `mcp_server.py` has been run once by hand against the live service, with an MCP client calling both tools (2026-12-23). The OpenAI, TRL and veRL examples have not been run against a live API or a live trainer. Each file starts with an inline script header (PEP 723) that pins its framework, so `uv run examples/openai_tools.py` can resolve it; read the file before you run it.
 
-In every example the operator sets the cutoff (a flag or the `JEVLIN_AS_OF` variable); no tool takes a date, a cutoff or a provider from the model. Keys come from `JEVLIN_API_KEY` or a key file named by `JEVLIN_KEY_FILE`, and are never printed.
+In every framework example the operator sets the cutoff (a flag or the `JEVLIN_AS_OF` variable); no tool takes a date, a cutoff or a provider from the model. Keys come from `JEVLIN_API_KEY` or a key file named by `JEVLIN_KEY_FILE`, and are never printed.
 
 - **`openai_tools.py`** (`openai==3.66.0`): a chat-completions tool loop. The tool definitions are the tool set's `definitions("openai")`, each call goes through `ToolSet.call`, and the loop stops after `--max-turns`. It does not stream, and it has no retry for the model API.
 - **`mcp_server.py`** (`mcp==2.3.0`): a stdio MCP server with `search` and `read`, on the SDK's low-level `Server` so the tool list is exactly `AsyncToolSet.definitions("mcp")`. One tool set serves the whole process, so the budgets are for the whole server run, not per conversation. It does not do HTTP transports or authentication.
 - **`trl_grpo_tools.py`** (`trl==1.20.0`): the setup for TRL's GRPO trainer with the tools, using `environment_factory` so each rollout has its own tool set and counters. TRL marks that argument experimental. The dataset is eight copies of a placeholder question and the reward is a stub that says where a real one goes: this is the setup only, not a training recipe. It needs a model whose chat template supports tool calling.
 - **`verl/`** (`verl==0.10.0`): `jevlin_tool.py` (two veRL tool classes), `tool_config.yaml` (generated from the tool layer's schemas) and a README with the run flag. It does no reward shaping.
+
+## Check answers your agent already gets right
+
+**[`audit_answers/`](audit_answers/README.md)** is a different kind of example: a small scorer for an agent's saved answers. It checks the outcome and each credit ("who said so") apart, against the evidence the agent was shown, and compares two prompts on the same evidence. The scorer and its invented data run offline on Python 3.9 or later, with no package and no key. One optional file records the searches with this client. It has its own tests, which `tests/test_examples.py` runs.
 
 ## When the tool layer raises
 
