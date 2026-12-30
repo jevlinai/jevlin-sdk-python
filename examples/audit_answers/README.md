@@ -1,6 +1,6 @@
 # Audit answers your agent already gets right
 
-A small, invented example that checks an agent's saved answers for credits their evidence doesn't support, even when the outcome is right.
+A small, invented example that checks an agent's saved answers for credits their evidence doesn't support, even when the outcome is right. It goes with the article [Your search agent scored 100%. What did you actually measure?](https://jevlin.ai/blog/right-answer-wrong-attribution/)
 
 ```
 python3 audit.py                 # score the invented attempts
