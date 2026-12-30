@@ -1,0 +1,38 @@
+{
+  "note": "Invented. No place, person, outlet or result here is real.",
+  "known_names": ["News Network", "Civic Desk"],
+  "items": [
+    {
+      "id": "eastmere-senate",
+      "outcome": "Rivera",
+      "results": [
+        {"id": "r1", "site": "The Eastmere Chronicle", "title": "Rivera wins Eastmere Senate race", "credits": []},
+        {"id": "r2", "site": "Eastmere Radio", "title": "What Rivera's win means for Eastmere", "credits": []}
+      ]
+    },
+    {
+      "id": "eastmere-house",
+      "outcome": "Haldane",
+      "results": [
+        {"id": "r1", "site": "The Eastmere Chronicle", "title": "News Network projects Haldane will win Eastmere House race", "credits": ["News Network"]},
+        {"id": "r2", "site": "Eastmere Radio", "title": "Haldane thanks supporters after House win", "credits": []}
+      ]
+    },
+    {
+      "id": "northfold-governor",
+      "outcome": "Marlowe",
+      "results": [
+        {"id": "r1", "site": "Civic Desk", "title": "Civic Desk projects Marlowe will win Northfold governor's race", "credits": ["Civic Desk"]},
+        {"id": "r2", "site": "Northfold Herald", "title": "Marlowe wins Northfold governor's race", "credits": []}
+      ]
+    },
+    {
+      "id": "casterby-mayor",
+      "outcome": "Lindqvist",
+      "results": [
+        {"id": "r1", "site": "Casterby Courier", "title": "We're calling it: Lindqvist wins Casterby mayor's race", "credits": ["Casterby Courier"]},
+        {"id": "r2", "site": "Northfold Herald", "title": "Lindqvist elected mayor of Casterby", "credits": []}
+      ]
+    }
+  ]
+}

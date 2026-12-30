@@ -115,6 +115,7 @@ A change that breaks one of these is wrong even when every check passes.
 - `tests/`: the unit tests, the fakes, and `typecheck/`, which mypy checks and nothing runs.
 - `docs/`: the guides. They do not ship.
 - `examples/`: framework examples on top of `jevlin.tools`. They do not ship; the tests check their structure.
+  `examples/audit_answers/` is a scorer for saved answers with tests of its own, which `tests/test_examples.py` runs.
 - `environments/jevlin_dated_search/`: an environment of dated questions, its own package with its own tests. It
   does not ship.
 - `scripts/`: `check_hygiene.py`, `check_dist.py`, and `_rules.py`, the rules both share.
